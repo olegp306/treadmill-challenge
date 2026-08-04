@@ -7,6 +7,17 @@ Format: `[MAJOR.MINOR.PATCH]` — SemVer-ish (see `docs/VERSIONING.md`).
 
 ---
 
+## [0.5.136] - 2026-08-04
+
+### Remote system
+
+- **Remote Leaderboard history:** added July 2026 winners from the pre-reset leaderboard export and made July the default history month.
+- **Remote versions:** `remote-frontend` raised to `0.1.129`.
+
+### Verification
+
+- `pnpm run build:remote-frontend`
+
 ## [0.5.135] - 2026-07-07
 
 ### Remote system

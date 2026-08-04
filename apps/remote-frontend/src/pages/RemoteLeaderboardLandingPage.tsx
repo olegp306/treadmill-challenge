@@ -167,17 +167,30 @@ const FAQ = [
 ];
 
 type HistoryGender = 'female' | 'male';
-type HistoryMonth = 'june-2026' | 'may-2026';
+type HistoryMonth = 'july-2026' | 'june-2026' | 'may-2026';
 type HistoryItem = { run: string; name: string; result: string };
 
 const HISTORY_DISCIPLINES = ['Стайер-спринт на 5 км', 'Золотой километр', 'Максимум за 5 минут'];
 
 const HISTORY_MONTHS: Array<{ value: HistoryMonth; label: string }> = [
+  { value: 'july-2026', label: 'Июль 2026' },
   { value: 'june-2026', label: 'Июнь 2026' },
   { value: 'may-2026', label: 'Май 2026' },
 ];
 
 const HISTORY = {
+  'july-2026': {
+    female: [
+      { run: 'Стайер-спринт на 5 км', name: 'Лахнова Анна', result: '19:48.42' },
+      { run: 'Золотой километр', name: 'Симакова Инна', result: '03:29.96' },
+      { run: 'Максимум за 5 минут', name: 'Бортникова Ксюша', result: '1261 м' },
+    ],
+    male: [
+      { run: 'Стайер-спринт на 5 км', name: 'Цибак Артем', result: '16:38.24' },
+      { run: 'Золотой километр', name: 'Лахтионов Дмитрий', result: '02:47.84' },
+      { run: 'Максимум за 5 минут', name: 'Сериков Артем', result: '1628 м' },
+    ],
+  },
   'june-2026': {
     female: [
       { run: 'Стайер-спринт на 5 км', name: 'Димитрова Валерия', result: '24:04.94' },
@@ -256,7 +269,7 @@ export default function RemoteLeaderboardLandingPage() {
   const [joinPopupTriggerCenterY, setJoinPopupTriggerCenterY] = useState<number | null>(null);
   const [fontsReady, setFontsReady] = useState(false);
   const [historyGender, setHistoryGender] = useState<HistoryGender>('male');
-  const [historyMonth, setHistoryMonth] = useState<HistoryMonth>('june-2026');
+  const [historyMonth, setHistoryMonth] = useState<HistoryMonth>('july-2026');
   const discipline = DISCIPLINES[activeDiscipline];
   const prize = PRIZES[activePrize];
   const historyItems = normalizeHistoryItems(HISTORY[historyMonth][historyGender]);
