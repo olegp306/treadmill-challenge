@@ -167,18 +167,63 @@ const FAQ = [
 ];
 
 type HistoryGender = 'female' | 'male';
-type HistoryMonth = 'july-2026' | 'june-2026' | 'may-2026';
+type HistoryMonth =
+  | 'october-2026'
+  | 'september-2026'
+  | 'august-2026'
+  | 'july-2026'
+  | 'june-2026'
+  | 'may-2026';
 type HistoryItem = { run: string; name: string; result: string };
 
 const HISTORY_DISCIPLINES = ['Стайер-спринт на 5 км', 'Золотой километр', 'Максимум за 5 минут'];
 
 const HISTORY_MONTHS: Array<{ value: HistoryMonth; label: string }> = [
+  { value: 'october-2026', label: 'Октябрь 2026' },
+  { value: 'september-2026', label: 'Сентябрь 2026' },
+  { value: 'august-2026', label: 'Август 2026' },
   { value: 'july-2026', label: 'Июль 2026' },
   { value: 'june-2026', label: 'Июнь 2026' },
   { value: 'may-2026', label: 'Май 2026' },
 ];
 
 const HISTORY = {
+  'october-2026': {
+    female: [
+      { run: 'Стайер-спринт на 5 км', name: 'Сысоева Инна', result: '22:21.04' },
+      { run: 'Золотой километр', name: 'Сысоева Инна', result: '03:39.10' },
+      { run: 'Максимум за 5 минут', name: 'Сысоева Инна', result: '1230 м' },
+    ],
+    male: [
+      { run: 'Стайер-спринт на 5 км', name: 'Потапкин Богдан', result: '16:40.36' },
+      { run: 'Золотой километр', name: 'Суханов Леонид', result: '02:51.50' },
+      { run: 'Максимум за 5 минут', name: 'Губарев Никита', result: '1619 м' },
+    ],
+  },
+  'september-2026': {
+    female: [
+      { run: 'Стайер-спринт на 5 км', name: 'Храмцова Мария', result: '39:22.18' },
+      { run: 'Золотой километр', name: 'Храмцова Мария', result: '03:57.14' },
+      { run: 'Максимум за 5 минут', name: 'Валикова Инна', result: '844 м' },
+    ],
+    male: [
+      { run: 'Стайер-спринт на 5 км', name: 'Панферов Иван', result: '16:39.60' },
+      { run: 'Золотой километр', name: 'Потапкин Богдан', result: '02:51.88' },
+      { run: 'Максимум за 5 минут', name: 'Таланов Владимир', result: '1563 м' },
+    ],
+  },
+  'august-2026': {
+    female: [
+      { run: 'Стайер-спринт на 5 км', name: 'Кульбакова Анастасия', result: '24:19.56' },
+      { run: 'Золотой километр', name: 'Коротченкова Татьяна', result: '03:47.20' },
+      { run: 'Максимум за 5 минут', name: 'Симакова Инна', result: '1390 м' },
+    ],
+    male: [
+      { run: 'Стайер-спринт на 5 км', name: 'Крыловской Михаил', result: '16:11.38' },
+      { run: 'Золотой километр', name: 'Шафенков Юрий', result: '02:53.36' },
+      { run: 'Максимум за 5 минут', name: 'Потапкин Богдан', result: '1663 м' },
+    ],
+  },
   'july-2026': {
     female: [
       { run: 'Стайер-спринт на 5 км', name: 'Лахнова Анна', result: '19:48.42' },
@@ -269,7 +314,7 @@ export default function RemoteLeaderboardLandingPage() {
   const [joinPopupTriggerCenterY, setJoinPopupTriggerCenterY] = useState<number | null>(null);
   const [fontsReady, setFontsReady] = useState(false);
   const [historyGender, setHistoryGender] = useState<HistoryGender>('male');
-  const [historyMonth, setHistoryMonth] = useState<HistoryMonth>('july-2026');
+  const [historyMonth, setHistoryMonth] = useState<HistoryMonth>('october-2026');
   const discipline = DISCIPLINES[activeDiscipline];
   const prize = PRIZES[activePrize];
   const historyItems = normalizeHistoryItems(HISTORY[historyMonth][historyGender]);
