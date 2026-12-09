@@ -168,6 +168,7 @@ const FAQ = [
 
 type HistoryGender = 'female' | 'male';
 type HistoryMonth =
+  | 'november-2026'
   | 'october-2026'
   | 'september-2026'
   | 'august-2026'
@@ -179,6 +180,7 @@ type HistoryItem = { run: string; name: string; result: string };
 const HISTORY_DISCIPLINES = ['Стайер-спринт на 5 км', 'Золотой километр', 'Максимум за 5 минут'];
 
 const HISTORY_MONTHS: Array<{ value: HistoryMonth; label: string }> = [
+  { value: 'november-2026', label: 'Ноябрь 2026' },
   { value: 'october-2026', label: 'Октябрь 2026' },
   { value: 'september-2026', label: 'Сентябрь 2026' },
   { value: 'august-2026', label: 'Август 2026' },
@@ -188,6 +190,18 @@ const HISTORY_MONTHS: Array<{ value: HistoryMonth; label: string }> = [
 ];
 
 const HISTORY = {
+  'november-2026': {
+    female: [
+      { run: 'Стайер-спринт на 5 км', name: 'Кульбакова Анастасия', result: '21:21.44' },
+      { run: 'Золотой километр', name: 'Бортникова Ксюша', result: '03:50.22' },
+      { run: 'Максимум за 5 минут', name: 'Бортникова Ксюша', result: '1195 м' },
+    ],
+    male: [
+      { run: 'Стайер-спринт на 5 км', name: 'Кашицын Семён', result: '16:53.48' },
+      { run: 'Золотой километр', name: 'Кашицын Семён', result: '02:49.00' },
+      { run: 'Максимум за 5 минут', name: 'Кашицын Семён', result: '1647 м' },
+    ],
+  },
   'october-2026': {
     female: [
       { run: 'Стайер-спринт на 5 км', name: 'Сысоева Инна', result: '22:21.04' },
@@ -314,7 +328,7 @@ export default function RemoteLeaderboardLandingPage() {
   const [joinPopupTriggerCenterY, setJoinPopupTriggerCenterY] = useState<number | null>(null);
   const [fontsReady, setFontsReady] = useState(false);
   const [historyGender, setHistoryGender] = useState<HistoryGender>('male');
-  const [historyMonth, setHistoryMonth] = useState<HistoryMonth>('october-2026');
+  const [historyMonth, setHistoryMonth] = useState<HistoryMonth>('november-2026');
   const discipline = DISCIPLINES[activeDiscipline];
   const prize = PRIZES[activePrize];
   const historyItems = normalizeHistoryItems(HISTORY[historyMonth][historyGender]);

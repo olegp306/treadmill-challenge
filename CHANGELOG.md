@@ -7,6 +7,20 @@ Format: `[MAJOR.MINOR.PATCH]` — SemVer-ish (see `docs/VERSIONING.md`).
 
 ---
 
+## [0.5.138] - 2026-12-09
+
+### Remote system
+
+- **Remote Leaderboard history:** added the verified November 2026 winners and made November the default history month.
+- **Remote versions:** `remote-frontend` raised to `0.1.131`.
+
+### Verification
+
+- `node --test apps/remote-frontend/src/pages/RemoteLeaderboardLandingPage.history.test.mjs`
+- `pnpm run build:shared`
+- `pnpm run build:remote-backend`
+- `pnpm run build:remote-frontend`
+
 ## [0.5.137] - 2026-11-06
 
 ### Remote system
