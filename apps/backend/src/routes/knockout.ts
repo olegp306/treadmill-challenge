@@ -21,6 +21,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { knockout, contestChangedAddress } from '../knockout/index.js';
 import { KnockoutError } from '../knockout/engine.js';
 import { contestView, screenFor, tdTable } from '../knockout/service.js';
+import { getAppVersion } from '../version.js';
 
 export const KNOCKOUT_BASE = '/knockout';
 const LIVE_FRAME_MS = 10_000;
@@ -98,7 +99,10 @@ function toTsv(rows: Record<string, string | number>): string {
 }
 
 export default async function knockoutRoutes(app: FastifyInstance): Promise<void> {
-  const html = loadConsoleHtml().replace('__SESSION_KEY__', consoleKey).replace('__BASE_PATH__', KNOCKOUT_BASE);
+  const html = loadConsoleHtml()
+    .replace('__SESSION_KEY__', consoleKey)
+    .replace('__BASE_PATH__', KNOCKOUT_BASE)
+    .replace('__APP_VERSION__', getAppVersion());
 
   app.addContentTypeParser(['image/jpeg', 'application/octet-stream'], { parseAs: 'buffer' }, (_req, body, done) =>
     done(null, body)

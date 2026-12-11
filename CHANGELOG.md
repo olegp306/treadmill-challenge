@@ -7,6 +7,17 @@ Format: `[MAJOR.MINOR.PATCH]` — SemVer-ish (see `docs/VERSIONING.md`).
 
 ---
 
+## [0.6.1] - 2026-12-11
+
+### Changed
+
+- **1K Knockout:** версия приложения показывается в шапке пульта рядом с «Пульт оператора» (`AMAZING RED · 1K KNOCKOUT / Пульт оператора v0.6.1`), чтобы на месте сразу было видно, какая версия запущена.
+
+### Verification
+
+- `pnpm --filter backend test`
+- Пульт `/knockout/` показывает `v0.6.1`, `/api/version` отвечает `0.6.1`.
+
 ## [0.6.0] - 2026-12-11
 
 ### Added
