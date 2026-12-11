@@ -38,6 +38,8 @@ export class KnockoutService {
       }
     }
     this.state.tournamentId ??= `ko-${engine.uid()}`;
+    // Migrate legacy statuses (absent / reserve / out) to the two-state model.
+    for (const p of this.state.roster) p.status = engine.normalizeStatus(p.status);
   }
 
   onChange(fn: ChangeListener): void {

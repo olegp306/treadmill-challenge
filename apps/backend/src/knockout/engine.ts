@@ -8,7 +8,8 @@
 import { randomBytes, randomInt } from 'node:crypto';
 
 export type Gender = 'female' | 'male';
-export type Status = 'ready' | 'absent' | 'reserve' | 'out';
+/** Two states only: participates («Готов») or not («Не готов» = 'out'). */
+export type Status = 'ready' | 'out';
 export type Stage = 'pre' | '16' | '8' | '4' | 'bronze' | '2';
 export type Phase =
   | 'registration'
@@ -92,7 +93,7 @@ export const ROUND: Record<string, string> = { '16': '1/8 финала', '8': '1
 export const GENDERS: Gender[] = ['female', 'male'];
 /**
  * Extension: the event runs exactly FIELD_SIZE runners per division (16 best → 8 pairs of 1/8).
- * More can be registered, but extra ones must be set to reserve/out before the draw.
+ * More can be registered, but extra ones must be marked «Не готов» (out) before the draw.
  * KNOCKOUT_FIELD_SIZE=0 restores the reference behaviour (2–32 with preliminary heats).
  */
 export const FIELD_SIZE = Number(process.env.KNOCKOUT_FIELD_SIZE ?? 16);
@@ -116,7 +117,11 @@ export function fieldProblem(roster: Person[]): string | null {
 }
 
 const STAGES: Stage[] = ['pre', '16', '8', '4', 'bronze', '2'];
-const STATUSES: Status[] = ['ready', 'absent', 'reserve', 'out'];
+/** Any legacy/other status (absent, reserve, «не готов», …) means «Не готов». */
+export function normalizeStatus(v: unknown): Status {
+  const x = String(v ?? '').trim().toLowerCase();
+  return x === '' || x === 'ready' || x === 'готов' || x === 'да' || x === '1' ? 'ready' : 'out';
+}
 
 export class KnockoutError extends Error {}
 
@@ -142,10 +147,10 @@ export function person(first: unknown, last: unknown, gender: unknown, status: u
   const l = String(last ?? '').trim();
   require(f && l && f.length <= 70 && l.length <= 70, 'Укажите имя и фамилию длиной до 70 символов.');
   require(
-    GENDERS.includes(gender as Gender) && STATUSES.includes(status as Status),
-    'Проверьте зачёт и статус.'
+    GENDERS.includes(gender as Gender),
+    'Проверьте зачёт (М или Ж).'
   );
-  return { id: pid || uid(), first: f, last: l, g: gender as Gender, status: status as Status };
+  return { id: pid || uid(), first: f, last: l, g: gender as Gender, status: normalizeStatus(status) };
 }
 
 export function initial(roster: Person[]): State {
@@ -198,7 +203,6 @@ function bitLength(n: number): number {
 
 export function draw(s: State): void {
   require(!s.locked, 'Сетка уже зафиксирована.');
-  require(!s.roster.some((p) => p.status === 'absent'), 'Сначала замените или снимите отсутствующих.');
   const problem = fieldProblem(s.roster);
   require(!problem, problem ?? '');
   s.matches = [];
@@ -425,12 +429,11 @@ export function action(s: State, cmd: string, d: ActionData): void {
       roster.splice(0, roster.length, ...entries);
     } else if (cmd === 'status') {
       const p = get(d.id);
-      require(STATUSES.includes(d.status as Status), 'Неизвестный статус.');
-      p.status = d.status as Status;
+      p.status = normalizeStatus(d.status);
     } else {
       const p = get(d.id);
       const q = get(d.other);
-      require(q.status === 'reserve' && p.g === q.g, 'Выберите резервиста этого зачёта.');
+      require(q.status !== 'ready' && p.g === q.g, 'Выберите неготового участника этого зачёта.');
       p.status = 'out';
       q.status = 'ready';
     }
@@ -471,7 +474,7 @@ export function action(s: State, cmd: string, d: ActionData): void {
     } else {
       const ref = t.refs[Number(d.slot)];
       const q = byid.get(String(d.other));
-      require(ref && ref[0] === 'p' && q && q.status === 'reserve' && q.g === t.g, 'Нужен резервист этого зачёта и известный участник.');
+      require(ref && ref[0] === 'p' && q && q.status !== 'ready' && q.g === t.g, 'Нужен неготовый участник этого зачёта.');
       const old = ref[1];
       get(old).status = 'out';
       q.status = 'ready';

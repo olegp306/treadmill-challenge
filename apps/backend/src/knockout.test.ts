@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as engine from './knockout/engine.js';
@@ -314,4 +314,22 @@ test('restart retires the superseded attempt', () => {
   const old = v.attempt!;
   act(svc, 'restart');
   assert.deepEqual(svc.runResult({ runSessionId: old, resultTime: 1, distance: 1000 }), { accepted: true, ignored: true });
+});
+
+test('legacy statuses collapse to Готов / Не готов, including restored sessions', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ko-'));
+  const file = path.join(dir, 'session.json');
+  const svc = new KnockoutService(file);
+  act(svc, 'csv', {
+    csv: 'firstName,lastName,division,status\nА,Один,male,ready\nБ,Два,male,reserve\nВ,Три,male,absent\nГ,Четыре,male,out\nД,Пять,male,',
+  });
+  assert.deepEqual(svc.read().roster.map((p) => p.status), ['ready', 'out', 'out', 'out', 'ready']);
+  // simulate an old saved file with legacy statuses
+  const raw = JSON.parse(readFileSync(file, 'utf8'));
+  raw.roster[0].status = 'reserve';
+  writeFileSync(file, JSON.stringify(raw));
+  const restored = new KnockoutService(file);
+  assert.equal(restored.read().roster[0].status, 'out');
+  act(restored, 'status', { id: restored.state.roster[1].id, status: 'ready' });
+  assert.equal(restored.read().roster[1].status, 'ready');
 });
