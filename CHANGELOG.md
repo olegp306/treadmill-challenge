@@ -11,6 +11,7 @@ Format: `[MAJOR.MINOR.PATCH]` — SemVer-ish (see `docs/VERSIONING.md`).
 
 ### Changed
 
+- **Release notes:** `docs/RELEASE_NOTES_0.6.1.md` (0.6.0 + 0.6.1), он же текст GitHub Release `v0.6.1`.
 - **1K Knockout:** версия приложения показывается в шапке пульта рядом с «Пульт оператора» (`AMAZING RED · 1K KNOCKOUT / Пульт оператора v0.6.1`), чтобы на месте сразу было видно, какая версия запущена.
 
 ### Verification
