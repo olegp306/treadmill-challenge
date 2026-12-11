@@ -1,0 +1,335 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import * as engine from './knockout/engine.js';
+import { KnockoutService, contestView, tdTable } from './knockout/service.js';
+
+const venueCsv = [
+  'Фамилия;Имя',
+  ...Array.from({ length: 16 }, (_, i) => `Бегун${i + 1};Имя${i + 1}`),
+].join('\n');
+
+function expireCountdown(svc: KnockoutService) {
+  svc.state.since -= svc.state.countdown + 1;
+  return svc.read();
+}
+
+function act(svc: KnockoutService, cmd: string, extra: Record<string, unknown> = {}) {
+  return svc.dispatch({ cmd, rev: svc.state.rev, ...extra });
+}
+
+/** Runs the current called pair: first runner `a` seconds, second `b` seconds. */
+function runPair(svc: KnockoutService, a: number, b: number) {
+  for (const sec of [a, b]) {
+    act(svc, 'start');
+    const v = expireCountdown(svc);
+    assert.equal(v.phase, 'running');
+    assert.deepEqual(svc.runResult({ runSessionId: v.attempt, resultTime: sec, distance: 1000.3 }), { accepted: true });
+    act(svc, 'result');
+  }
+  assert.equal(svc.state.phase, 'compare');
+  act(svc, 'ko');
+  return act(svc, 'winner');
+}
+
+test('venue CSV "Фамилия;Имя" + male division → 16 runners, 8 pairs of 1/8, no preliminaries', () => {
+  const svc = new KnockoutService(null);
+  const v = act(svc, 'csv', { csv: '﻿' + venueCsv, division: 'male' });
+  assert.equal(v.roster.length, 16);
+  assert.equal(v.roster[0].last, 'Бегун1');
+  assert.equal(v.roster[0].first, 'Имя1');
+  assert.ok(v.roster.every((p) => p.g === 'male'));
+  const d = act(svc, 'draw', { bronze: true, countdown: 15 });
+  assert.equal(d.phase, 'draft');
+  const r16 = d.matches.filter((m) => m.stage === '16');
+  assert.equal(r16.length, 8);
+  assert.equal(d.matches.filter((m) => m.stage === 'pre').length, 0);
+  assert.deepEqual(
+    d.matches.map((m) => m.stage),
+    ['16', '16', '16', '16', '16', '16', '16', '16', '8', '8', '8', '8', '4', '4', 'bronze', '2']
+  );
+  const everyone = new Set(r16.flatMap((m) => m.people));
+  assert.equal(everyone.size, 16);
+});
+
+test('reference CSV format; 20 registered women must be cut to exactly 16 before the draw', () => {
+  const rows = ['participantId,firstName,lastName,division,status'];
+  for (let i = 1; i <= 20; i++) rows.push(`w${i},Имя,Фамилия ${i},female,ready`);
+  const svc = new KnockoutService(null);
+  let v = act(svc, 'csv', { csv: rows.join('\r\n') });
+  assert.match(v.fieldProblem ?? '', /Уберите 4/);
+  assert.throws(() => act(svc, 'draw', {}), /Уберите 4/);
+  for (const id of ['w17', 'w18']) act(svc, 'status', { id, status: 'reserve' });
+  for (const id of ['w19', 'w20']) act(svc, 'status', { id, status: 'out' });
+  v = svc.read();
+  assert.equal(v.fieldProblem, null);
+  v = act(svc, 'draw', {});
+  assert.equal(v.matches.filter((m) => m.stage === 'pre').length, 0);
+  assert.equal(v.matches.filter((m) => m.stage === '16').length, 8);
+  assert.ok(!v.matches.some((m) => m.refs.some((r) => ['w17', 'w18', 'w19', 'w20'].includes(r[1]))));
+});
+
+test('fewer than 16 ready runners blocks the draw with an "add" hint', () => {
+  const svc = new KnockoutService(null);
+  act(svc, 'csv', { csv: venueCsv.split('\n').slice(0, 15).join('\n'), division: 'male' });
+  assert.throws(() => act(svc, 'draw', {}), /Отметьте «Готов» ещё у 2/);
+});
+
+test('any available pair can be called; full pair cycle with TD run-result and duplicates', () => {
+  const svc = new KnockoutService(null);
+  act(svc, 'csv', { csv: venueCsv, division: 'female' });
+  act(svc, 'draw', {});
+  act(svc, 'lock');
+  const pick = svc.read().matches.filter((m) => m.available)[5];
+  let v = act(svc, 'call', { id: pick.id });
+  assert.equal(v.phase, 'ready');
+  assert.equal(v.current, pick.id);
+  assert.equal(v.nextParticipantId, pick.people[0]);
+
+  v = act(svc, 'start');
+  assert.equal(v.phase, 'countdown');
+  assert.equal(v.activeParticipantId, pick.people[0]);
+  const attempt = v.attempt!;
+  assert.throws(() => svc.runResult({ runSessionId: attempt, resultTime: 250, distance: 1000 }), /Попытка/);
+  v = expireCountdown(svc);
+  assert.equal(v.phase, 'running');
+  assert.ok(svc.ownsRunSession(attempt));
+  assert.throws(() => svc.runResult({ runSessionId: attempt, resultTime: 250, distance: 999 }), /Дистанция/);
+  assert.deepEqual(svc.runResult({ runSessionId: attempt, resultTime: 261.35, distance: 1000.2 }), { accepted: true });
+  assert.deepEqual(svc.runResult({ runSessionId: attempt, resultTime: 261.35, distance: 1000.2 }), {
+    accepted: true,
+    duplicate: true,
+  });
+  v = act(svc, 'result');
+  assert.equal(v.phase, 'first');
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  svc.runResult({ runSessionId: v.attempt, resultTime: 252, distance: 1000 });
+  v = act(svc, 'result');
+  assert.equal(v.phase, 'compare');
+  v = act(svc, 'winner');
+  assert.equal(v.phase, 'winner');
+  const m = v.matches.find((x) => x.id === pick.id)!;
+  assert.equal(m.winner, pick.people[1]);
+  assert.deepEqual(m.times, [261350, 252000]);
+
+  const table = tdTable(v, 'http://x/knockout/');
+  assert.equal(table.state, 'winner');
+  assert.equal(table.division, 'female');
+  assert.equal(table.round, '16');
+  assert.equal(table.winnerId, pick.people[1]);
+  assert.equal(table.runner1TimeMs, 261350);
+  const contest = contestView(v);
+  assert.equal(contest.phase, 'pair_result');
+  assert.equal(contest.currentMatch?.round, 'r16');
+  assert.equal(contest.currentMatch?.slots[1].resultTime, 252);
+  assert.ok(contest.currentMatch?.winnerNextMatchId?.startsWith('female-8-'));
+});
+
+test('stale revision is rejected; tie blocks winner until restart', () => {
+  const svc = new KnockoutService(null);
+  act(svc, 'csv', { csv: venueCsv, division: 'male' });
+  act(svc, 'draw', {});
+  assert.throws(() => svc.dispatch({ cmd: 'lock', rev: svc.state.rev - 1 }), /Состояние изменилось/);
+  act(svc, 'lock');
+  act(svc, 'call');
+  for (let k = 0; k < 2; k++) {
+    act(svc, 'start');
+    const v = expireCountdown(svc);
+    act(svc, 'finish', { attempt: v.attempt, seconds: 250 });
+    act(svc, 'result');
+  }
+  assert.throws(() => act(svc, 'winner'), /равном времени/);
+  const v = act(svc, 'restart', { slot: 1 });
+  assert.equal(v.phase, 'countdown');
+  assert.equal(v.matches.find((m) => m.id === v.current)!.times[0], 250000);
+});
+
+test('no-show of the first runner lets the second win alone', () => {
+  const svc = new KnockoutService(null);
+  act(svc, 'csv', { csv: venueCsv, division: 'male' });
+  act(svc, 'draw', {});
+  act(svc, 'lock');
+  act(svc, 'call');
+  let v = act(svc, 'dns');
+  assert.equal(v.phase, 'first');
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  act(svc, 'finish', { attempt: v.attempt, seconds: 240 });
+  act(svc, 'result');
+  v = act(svc, 'winner');
+  const m = v.matches.find((x) => x.id === v.current)!;
+  assert.equal(m.winner, m.people[1]);
+});
+
+test('whole 16-runner tournament reaches podium and end; state persists and restores', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ko-'));
+  const file = path.join(dir, 'session.json');
+  const svc = new KnockoutService(file);
+  act(svc, 'csv', { csv: venueCsv, division: 'male' });
+  act(svc, 'draw', { bronze: true, countdown: 30 });
+  act(svc, 'lock');
+  let guard = 0;
+  while (guard++ < 20) {
+    const v = svc.read();
+    if (!v.matches.some((m) => m.available && !m.done)) break;
+    act(svc, 'call');
+    runPair(svc, 200 + guard, 300);
+  }
+  let v = svc.read();
+  assert.equal(v.matches.filter((m) => m.done).length, 16);
+  v = act(svc, 'podium');
+  const contest = contestView(v);
+  assert.equal(contest.podium.length, 3);
+  v = act(svc, 'end');
+  assert.equal(v.phase, 'end');
+
+  const saved = JSON.parse(readFileSync(file, 'utf8')) as engine.State;
+  assert.equal(saved.rev, v.rev);
+  const restored = new KnockoutService(file);
+  assert.equal(restored.read().phase, 'end');
+});
+
+test('interrupted attempt is returned to the start gate after restart', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ko-'));
+  const file = path.join(dir, 'session.json');
+  const svc = new KnockoutService(file);
+  act(svc, 'csv', { csv: venueCsv, division: 'male' });
+  act(svc, 'draw', {});
+  act(svc, 'lock');
+  act(svc, 'call');
+  act(svc, 'start');
+  const restored = new KnockoutService(file);
+  const v = restored.read();
+  assert.equal(v.phase, 'ready');
+  assert.equal(v.attempt, null);
+});
+
+function lockedMale16() {
+  const svc = new KnockoutService(null);
+  act(svc, 'csv', { csv: venueCsv, division: 'male' });
+  act(svc, 'draw', {});
+  act(svc, 'lock');
+  return svc;
+}
+
+test('second runner of any pair can start first (swap after lock, before any start)', () => {
+  const svc = lockedMale16();
+  const pick = svc.read().matches.filter((m) => m.available)[6];
+  act(svc, 'call', { id: pick.id });
+  let v = act(svc, 'swap', { id: pick.id });
+  assert.equal(v.phase, 'ready');
+  const m = v.matches.find((x) => x.id === pick.id)!;
+  assert.deepEqual(m.people, [pick.people[1], pick.people[0]]);
+  assert.equal(v.nextParticipantId, pick.people[1]);
+  v = act(svc, 'start');
+  assert.equal(v.activeParticipantId, pick.people[1]);
+  assert.equal(tdTable(v, '').runner1Id, pick.people[1]); // TD: runner1 = who starts first
+  assert.throws(() => act(svc, 'swap', { id: pick.id }), /до первого старта/);
+});
+
+test('abort cancels one runner attempt; late TD finish is acknowledged but not counted', () => {
+  const svc = lockedMale16();
+  act(svc, 'call');
+  act(svc, 'start');
+  let v = expireCountdown(svc);
+  const old = v.attempt!;
+  v = act(svc, 'abort');
+  assert.equal(v.phase, 'ready');
+  assert.equal(v.attempt, null);
+  assert.ok(svc.ownsRunSession(old));
+  assert.deepEqual(svc.runResult({ runSessionId: old, resultTime: 200, distance: 1000 }), { accepted: true, ignored: true });
+  assert.deepEqual(svc.read().matches.find((m) => m.id === v.current)!.times, [null, null]);
+
+  // first runner finishes, second aborts after a recorded finish → only second result is removed
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  svc.runResult({ runSessionId: v.attempt, resultTime: 230, distance: 1000 });
+  act(svc, 'result');
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  const second = v.attempt!;
+  svc.runResult({ runSessionId: second, resultTime: 231, distance: 1000 });
+  v = act(svc, 'abort');
+  assert.equal(v.phase, 'first');
+  assert.deepEqual(v.matches.find((m) => m.id === v.current)!.times, [230000, null]);
+  assert.deepEqual(svc.runResult({ runSessionId: second, resultTime: 231, distance: 1000 }), { accepted: true, ignored: true });
+  // run again → pair completes normally
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  svc.runResult({ runSessionId: v.attempt, resultTime: 225, distance: 1000 });
+  act(svc, 'result');
+  v = act(svc, 'winner');
+  const m = v.matches.find((x) => x.id === v.current)!;
+  assert.equal(m.winner, m.people[1]);
+});
+
+test('abort from prepare simply returns to the start gate', () => {
+  const svc = lockedMale16();
+  act(svc, 'call');
+  act(svc, 'prepare');
+  const v = act(svc, 'abort');
+  assert.equal(v.phase, 'ready');
+});
+
+test('cancel_pair returns the pair to the queue with clean results; another pair can be called', () => {
+  const svc = lockedMale16();
+  const [a, b] = svc.read().matches.filter((m) => m.available);
+  act(svc, 'call', { id: b.id });
+  act(svc, 'start');
+  let v = expireCountdown(svc);
+  const first = v.attempt!;
+  svc.runResult({ runSessionId: first, resultTime: 240, distance: 1000 });
+  act(svc, 'result');
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  const running = v.attempt!;
+  v = act(svc, 'cancel_pair');
+  assert.equal(v.phase, 'queue');
+  assert.equal(v.current, null);
+  assert.equal(v.attempt, null);
+  const mb = v.matches.find((m) => m.id === b.id)!;
+  assert.deepEqual(mb.times, [null, null]);
+  assert.equal(mb.done, false);
+  assert.ok(mb.available);
+  for (const id of [first, running]) {
+    assert.deepEqual(svc.runResult({ runSessionId: id, resultTime: 1, distance: 1000 }), { accepted: true, ignored: true });
+  }
+  v = act(svc, 'call', { id: a.id });
+  assert.equal(v.current, a.id);
+  assert.equal(v.phase, 'ready');
+  // cancelled pair can be called again later
+  act(svc, 'cancel_pair');
+  v = act(svc, 'call', { id: b.id });
+  assert.equal(v.phase, 'ready');
+});
+
+test('restart retires the superseded attempt', () => {
+  const svc = lockedMale16();
+  act(svc, 'call');
+  act(svc, 'start');
+  const v = expireCountdown(svc);
+  const old = v.attempt!;
+  act(svc, 'restart');
+  assert.deepEqual(svc.runResult({ runSessionId: old, resultTime: 1, distance: 1000 }), { accepted: true, ignored: true });
+});
+
+test('legacy statuses collapse to Готов / Не готов, including restored sessions', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ko-'));
+  const file = path.join(dir, 'session.json');
+  const svc = new KnockoutService(file);
+  act(svc, 'csv', {
+    csv: 'firstName,lastName,division,status\nА,Один,male,ready\nБ,Два,male,reserve\nВ,Три,male,absent\nГ,Четыре,male,out\nД,Пять,male,',
+  });
+  assert.deepEqual(svc.read().roster.map((p) => p.status), ['ready', 'out', 'out', 'out', 'ready']);
+  // simulate an old saved file with legacy statuses
+  const raw = JSON.parse(readFileSync(file, 'utf8'));
+  raw.roster[0].status = 'reserve';
+  writeFileSync(file, JSON.stringify(raw));
+  const restored = new KnockoutService(file);
+  assert.equal(restored.read().roster[0].status, 'out');
+  act(restored, 'status', { id: restored.state.roster[1].id, status: 'ready' });
+  assert.equal(restored.read().roster[1].status, 'ready');
+});

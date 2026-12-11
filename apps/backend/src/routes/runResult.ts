@@ -8,6 +8,8 @@ import {
   submitRunSessionResult,
 } from '../services/runResultService.js';
 import { validateRunSessionResultBody } from '../utils/validation.js';
+import { knockout } from '../knockout/index.js';
+import { KnockoutError } from '../knockout/engine.js';
 
 function readTdTokenFromRequest(request: FastifyRequest): string {
   const fromHeader = request.headers['x-td-token'];
@@ -66,6 +68,18 @@ export default async function runResultRoutes(app: FastifyInstance): Promise<voi
             }
           : typeof request.body,
     });
+
+    // 1K Knockout: attempts issued by the knockout console are not DB run sessions.
+    if (bodyObj && knockout.ownsRunSession(bodyObj.runSessionId)) {
+      try {
+        const res = knockout.runResult(bodyObj);
+        request.log.info({ msg: 'knockout_run_result', runSessionId: bodyObj.runSessionId, ...res });
+        return reply.status(200).send({ runSessionId: bodyObj.runSessionId, ...res });
+      } catch (err) {
+        if (err instanceof KnockoutError) return reply.status(409).send({ error: err.message });
+        throw err;
+      }
+    }
 
     const validation = validateRunSessionResultBody(request.body);
     if (!validation.success) {

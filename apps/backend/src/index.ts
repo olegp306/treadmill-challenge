@@ -13,6 +13,8 @@ import adminRoutes from './routes/admin.js';
 import eventsRoutes from './routes/events.js';
 import devQueueControlRoutes from './routes/devQueueControl.js';
 import healthStatusRoutes from './routes/healthStatus.js';
+import knockoutRoutes from './routes/knockout.js';
+import { knockout } from './knockout/index.js';
 import { getAppVersion } from './version.js';
 import { registerTouchDesignerOscRunResultHandler } from './integrations/touchdesigner/oscTouchDesignerAck.js';
 import { touchDesignerAdapter } from './integrations/touchdesigner/adapter.js';
@@ -41,6 +43,10 @@ async function main() {
   await ensureDb();
 
   registerTouchDesignerOscRunResultHandler(async (dto) => {
+    if (knockout.ownsRunSession(dto.runSessionId)) {
+      console.log('[knockout] OSC run result', knockout.runResult(dto));
+      return;
+    }
     await submitRunSessionResult(dto, touchDesignerAdapter, {
       info: (o) => console.log(o),
       warn: (o) => console.warn(o),
@@ -71,7 +77,7 @@ async function main() {
   await app.register(cors, {
     origin: corsOrigin,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Pin'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Admin-Pin', 'X-Console-Key', 'X-TD-Token'],
   });
 
   await app.register(registerRoutes);
@@ -84,6 +90,7 @@ async function main() {
   await app.register(healthStatusRoutes);
   await app.register(adminRoutes);
   await app.register(devQueueControlRoutes);
+  await app.register(knockoutRoutes);
 
   const backupScheduler = startDataSnapshotBackupScheduler({
     info: (o) => app.log.info(o),
@@ -141,6 +148,12 @@ async function main() {
   console.log(`  Local:   http://127.0.0.1:${PORT}`);
   for (const ip of listLanIPv4Addresses()) {
     console.log(`  Network: http://${ip}:${PORT}`);
+  }
+  console.log('');
+  console.log('1K Knockout — пульт и URL для TouchDesigner (BASE):');
+  console.log(`  Local:   http://127.0.0.1:${PORT}/knockout/`);
+  for (const ip of listLanIPv4Addresses()) {
+    console.log(`  Network: http://${ip}:${PORT}/knockout/   (TD: http://${ip}:${PORT}/knockout/api/state)`);
   }
   console.log('');
   console.log('Frontend (Vite) — откройте в браузере телефона в той же Wi‑Fi сети:');

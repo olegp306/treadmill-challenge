@@ -7,6 +7,23 @@ Format: `[MAJOR.MINOR.PATCH]` — SemVer-ish (see `docs/VERSIONING.md`).
 
 ---
 
+## [0.6.0] - 2026-12-11
+
+### Added
+
+- **1K Knockout · 16 лучших — пульт оператора** (`http://<IP>:3001/knockout/`): перенос референс-проекта TouchDesigner `1K-Knockout-Web` в бэкенд с тем же HTTP-контрактом (`/knockout/api/state`, `/api/action`, `/api/run-result`).
+- Импорт одним CSV `Фамилия;Имя;Пол` (М/Ж); статусы «Готов / Не готов»; жеребьёвка только при ровно 16 «Готов» в каждом зачёте (8 пар 1/8).
+- Вызов любой пары, выбор, кто бежит первым, отмена забега участника и отмена забегов пары; поздние финиши отменённых попыток подтверждаются, но не засчитываются.
+- Связь с TD: таблица `state.py` (`/knockout/api/td`), блок `contest`, OSC `/treadmill/contestChanged`, опциональный штатный `/treadmill/runSession`; финиш на штатном `/api/run-result` уходит в турнир.
+- `integration/touchdesigner/knockout/consoleServer.py` — подключение проекта TD по URL без правок сцен; превью «Большой экран» показывает макеты экранов TD по фазам.
+- Документ для разработчика TD: `docs/knockout-touchdesigner-ru.md`.
+
+### Verification
+
+- `pnpm --filter backend test` (28/28, из них 13 тестов турнира)
+- `pnpm run build:backend`
+- Ручной прогон в браузере: импорт 40 → по 16 «Готов» → жеребьёвка → пара → старт → финиш через `/api/run-result` → отмены.
+
 ## [0.5.138] - 2026-12-09
 
 ### Remote system

@@ -1,0 +1,282 @@
+/**
+ * State holder for the 1K Knockout console. Port of `1K-Knockout-Web/src/service.py` (Service class):
+ * revision check, countdown auto-advance, atomic save, restore of an interrupted attempt,
+ * idempotent run-result.
+ */
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import * as engine from './engine.js';
+import type { State, View, Match } from './engine.js';
+
+export type ChangeListener = (view: View, previous: State | null) => void;
+
+export interface RunResultInput {
+  runSessionId?: unknown;
+  resultTime?: unknown;
+  distance?: unknown;
+}
+
+export class KnockoutService {
+  state: State;
+  picture: Buffer | null = null;
+  pictureAt = 0;
+  private listeners: ChangeListener[] = [];
+
+  constructor(
+    private readonly file: string | null,
+    roster: engine.Person[] = []
+  ) {
+    this.state = engine.initial(roster);
+    if (file && existsSync(file)) {
+      this.state = JSON.parse(readFileSync(file, 'utf8')) as State;
+      // A fresh process cannot attest to the start of an interrupted attempt.
+      if (this.state.phase === 'countdown' || this.state.phase === 'running') {
+        this.state.phase = this.state.slot ? 'first' : 'ready';
+        this.state.attempt = null;
+        this.state.rev += 1;
+        this.save(this.state);
+      }
+    }
+    this.state.tournamentId ??= `ko-${engine.uid()}`;
+    // Migrate legacy statuses (absent / reserve / out) to the two-state model.
+    for (const p of this.state.roster) p.status = engine.normalizeStatus(p.status);
+  }
+
+  onChange(fn: ChangeListener): void {
+    this.listeners.push(fn);
+  }
+
+  private save(s: State): void {
+    if (!this.file) return;
+    mkdirSync(path.dirname(this.file), { recursive: true });
+    const tmp = `${this.file}.tmp`;
+    writeFileSync(tmp, JSON.stringify(s), 'utf8');
+    renameSync(tmp, this.file);
+  }
+
+  private commit(next: State): View {
+    const previous = this.state;
+    next.rev += 1;
+    this.save(next);
+    this.state = next;
+    const v = engine.view(next);
+    for (const fn of this.listeners) {
+      try {
+        fn(v, previous);
+      } catch (e) {
+        console.warn('[knockout] listener failed', e);
+      }
+    }
+    return v;
+  }
+
+  read(): View {
+    if (this.state.phase === 'countdown') {
+      const next = structuredClone(this.state);
+      if (engine.advance(next)) return this.commit(next);
+    }
+    return engine.view(this.state);
+  }
+
+  dispatch(body: Record<string, unknown>): View {
+    this.read();
+    engine.require(
+      body.rev === this.state.rev,
+      'Состояние изменилось. Повторите действие на обновлённом экране.'
+    );
+    const next = structuredClone(this.state);
+    engine.action(next, String(body.cmd ?? ''), body);
+    return this.commit(next);
+  }
+
+  /** True when this id was issued by the knockout (active attempt or already accepted). */
+  ownsRunSession(id: unknown): boolean {
+    if (typeof id !== 'string' || !id) return false;
+    return id === this.state.attempt || Boolean(this.state.accepted?.[id]) || Boolean(this.state.cancelled?.[id]);
+  }
+
+  /** POST /api/run-result semantics from the reference handler. */
+  runResult(data: RunResultInput): { accepted: true; duplicate?: true; ignored?: true } {
+    const s = this.read();
+    const rid = data.runSessionId;
+    engine.require(typeof rid === 'string' && rid, 'Нет runSessionId.');
+    if (s.accepted?.[rid]) return { accepted: true, duplicate: true };
+    // Late finish of an attempt the operator cancelled: confirm to TD, do not count (TD_INTEGRATION.md §4.5).
+    if (s.cancelled?.[rid]) return { accepted: true, ignored: true };
+    engine.require(Number(data.distance ?? 0) >= 1000, 'Дистанция меньше 1000 м.');
+    this.dispatch({ cmd: 'finish', rev: s.rev, attempt: rid, seconds: data.resultTime });
+    return { accepted: true };
+  }
+}
+
+// ---------------------------------------------------------------- views for TouchDesigner
+
+const ROUND_KEY: Record<string, string> = {
+  pre: 'preliminary',
+  '16': 'r16',
+  '8': 'quarterfinal',
+  '4': 'semifinal',
+  bronze: 'bronze',
+  '2': 'final',
+};
+
+/** Flat key/value rows — exactly the table produced by the reference `integration/state.py`. */
+export function tdTable(v: View, consoleURL: string): Record<string, string | number> {
+  const m = v.matches.find((x) => x.id === v.current);
+  const people = new Map(v.roster.map((p) => [p.id, p]));
+  const rows: Record<string, string | number | null | undefined> = {
+    state: v.phase,
+    revision: v.rev,
+    consoleURL,
+    round: m ? m.stage : '',
+    division: m ? m.g : '',
+    matchId: v.current,
+    runSessionId: v.attempt,
+    startOrder: m ? v.slot + 1 : '',
+    winnerId: m ? m.winner : '',
+    activeParticipantId: v.activeParticipantId,
+    nextParticipantId: v.nextParticipantId,
+    overlay: v.overlay,
+  };
+  if (m) {
+    m.people.forEach((pid, i) => {
+      const prefix = `runner${i + 1}`;
+      const p = pid ? people.get(pid) : undefined;
+      rows[`${prefix}Id`] = pid;
+      rows[prefix] = p ? `${p.first} ${p.last}`.trim() : '';
+      rows[`${prefix}TimeMs`] = m.times[i];
+    });
+  }
+  const out: Record<string, string | number> = {};
+  for (const [k, val] of Object.entries(rows)) out[k] = val == null ? '' : val;
+  return out;
+}
+
+const CONTEST_PHASE: Record<string, string> = {
+  registration: 'standby',
+  draft: 'standby',
+  queue: 'standby',
+  standby: 'standby',
+  ready: 'pair_ready',
+  prepare: 'pair_ready',
+  countdown: 'attempt_issued',
+  running: 'attempt_issued',
+  finish: 'attempt_issued',
+  first: 'first_result',
+  compare: 'awaiting_decision',
+  ko: 'awaiting_decision',
+  winner: 'pair_result',
+  podium: 'division_complete',
+  end: 'tournament_complete',
+};
+
+/** `contest` block proposed in TD_INTEGRATION.md §3 (read-only, for scene authors). */
+export function contestView(v: View) {
+  const people = new Map(v.roster.map((p) => [p.id, p]));
+  const matchView = (m: (typeof v.matches)[number] | undefined, current: boolean) => {
+    if (!m) return null;
+    const next = v.matches.find((x) => x.refs.some((r) => r[0] === 'w' && r[1] === m.id));
+    return {
+      competitionId: m.g,
+      gender: m.g,
+      round: ROUND_KEY[m.stage],
+      stage: m.stage,
+      matchId: m.id,
+      matchNumber: m.n,
+      slots: m.people.map((pid, i) => {
+        const p = pid ? people.get(pid) : undefined;
+        const issued = current && v.slot === i && ['countdown', 'running', 'finish'].includes(v.phase);
+        let status = 'waiting';
+        if (m.dns[i]) status = 'dns';
+        else if (m.times[i] != null) status = 'finished';
+        else if (issued) status = 'issued';
+        else if (pid) status = 'ready';
+        return {
+          startOrder: i + 1,
+          participantId: pid,
+          firstName: p?.first ?? null,
+          lastName: p?.last ?? null,
+          runSessionId: issued ? v.attempt : null,
+          status,
+          resultTime: m.times[i] == null ? null : (m.times[i] as number) / 1000,
+        };
+      }),
+      winnerParticipantId: m.winner,
+      winnerNextMatchId: m.done && next ? next.id : null,
+      winnerNextRound: m.done && next ? ROUND_KEY[next.stage] : null,
+    };
+  };
+  const current = v.matches.find((x) => x.id === v.current);
+  const nextMatch = v.matches.find((x) => x.available && !x.done && x.id !== v.current);
+  const podium: unknown[] = [];
+  for (const g of engine.GENDERS) {
+    const final = v.matches.find((x) => x.g === g && x.stage === '2' && x.done);
+    if (!final) continue;
+    const add = (place: number, pid: string | null | undefined, m: Match) => {
+      if (!pid) return;
+      const p = people.get(pid);
+      const i = (v.matches.find((x) => x.id === m.id)?.people ?? []).indexOf(pid);
+      podium.push({
+        competitionId: g,
+        gender: g,
+        place,
+        participantId: pid,
+        firstName: p?.first ?? null,
+        lastName: p?.last ?? null,
+        resultTime: i >= 0 && m.times[i] != null ? (m.times[i] as number) / 1000 : null,
+      });
+    };
+    const fp = v.matches.find((x) => x.id === final.id)!.people;
+    add(1, final.winner, final);
+    add(2, fp.find((x) => x && x !== final.winner), final);
+    const bronze = v.matches.find((x) => x.g === g && x.stage === 'bronze' && x.done);
+    if (bronze) add(3, bronze.winner, bronze);
+  }
+  return {
+    tournamentId: v.tournamentId ?? 'event-01',
+    title: '1K Knockout',
+    format: '1k_knockout',
+    revision: v.rev,
+    phase: CONTEST_PHASE[v.phase] ?? v.phase,
+    consolePhase: v.phase,
+    overlay: v.overlay ?? null,
+    countdown: v.countdown,
+    since: v.since,
+    currentMatch: matchView(current, true),
+    nextMatch: matchView(nextMatch, false),
+    podium,
+  };
+}
+
+/** Which reference TD screen matches the console state (TD_INTEGRATION / references 17–22). */
+export function screenFor(v: View): string {
+  const m = v.matches.find((x) => x.id === v.current);
+  const g = m?.g ?? v.roster[0]?.g ?? 'male';
+  if (v.overlay === 'grid') return `grid-${g}`;
+  switch (v.phase) {
+    case 'ready':
+      return 'vs-first';
+    case 'prepare':
+      return v.slot ? 'vs-second' : 'vs-first';
+    case 'countdown':
+      return 'countdown';
+    case 'running':
+      return v.slot ? 'run-second' : 'run-first';
+    case 'finish':
+      return v.slot ? 'finish-second' : 'finish-first';
+    case 'first':
+      return 'vs-second';
+    case 'compare':
+      return 'compare';
+    case 'ko':
+      return 'ko';
+    case 'winner':
+      return 'winner';
+    case 'podium':
+      return `podium-${g}`;
+    case 'end':
+      return 'champions';
+    default:
+      return 'title';
+  }
+}
