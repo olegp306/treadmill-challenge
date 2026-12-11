@@ -366,7 +366,7 @@ export function parseRoster(csvText: string, defaultDivision?: string | null): P
   const fallback = normalizeGender(defaultDivision ?? undefined);
   require(
     header.includes('firstName') && header.includes('lastName') && (header.includes('division') || fallback),
-    'Колонки CSV: firstName,lastName,division. Дополнительно participantId,status. Либо Фамилия;Имя и выбранный зачёт.'
+    'Нужны колонки Фамилия;Имя;Пол (М или Ж). Также принимается формат firstName,lastName,division.'
   );
   const entries = rows.slice(1).map((cells) => {
     const r: Record<string, string> = {};
