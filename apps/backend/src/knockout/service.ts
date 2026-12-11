@@ -89,15 +89,17 @@ export class KnockoutService {
   /** True when this id was issued by the knockout (active attempt or already accepted). */
   ownsRunSession(id: unknown): boolean {
     if (typeof id !== 'string' || !id) return false;
-    return id === this.state.attempt || Boolean(this.state.accepted?.[id]);
+    return id === this.state.attempt || Boolean(this.state.accepted?.[id]) || Boolean(this.state.cancelled?.[id]);
   }
 
   /** POST /api/run-result semantics from the reference handler. */
-  runResult(data: RunResultInput): { accepted: true; duplicate?: true } {
+  runResult(data: RunResultInput): { accepted: true; duplicate?: true; ignored?: true } {
     const s = this.read();
     const rid = data.runSessionId;
     engine.require(typeof rid === 'string' && rid, 'Нет runSessionId.');
     if (s.accepted?.[rid]) return { accepted: true, duplicate: true };
+    // Late finish of an attempt the operator cancelled: confirm to TD, do not count (TD_INTEGRATION.md §4.5).
+    if (s.cancelled?.[rid]) return { accepted: true, ignored: true };
     engine.require(Number(data.distance ?? 0) >= 1000, 'Дистанция меньше 1000 м.');
     this.dispatch({ cmd: 'finish', rev: s.rev, attempt: rid, seconds: data.resultTime });
     return { accepted: true };

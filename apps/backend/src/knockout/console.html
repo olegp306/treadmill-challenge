@@ -44,7 +44,10 @@ if(ph==='finish')actions.push(btn('result',i?'Сравнить результа�
 if(ph==='compare'){let tie=m.times[0]!=null&&m.times[0]===m.times[1];if(tie)html+=card('Одинаковое время. Назначьте перебежку.');else actions.push(btn('winner',m.dns.every(Boolean)?'Закрыть пару':'Показать победителя','main'))}
 if(ph==='compare'&&((!m.dns[0]&&!m.dns[1]&&m.times[0]!==m.times[1])||m.dns[0]!==m.dns[1]))actions.push(btn('ko','Показать K.O.'));
 if(ph==='ko')actions.push(btn('winner','Показать победителя','main'));
+if((ph==='ready'||(ph==='prepare'&&i===0))&&m.times.every(x=>x==null)&&!m.dns.some(Boolean))actions.push(btn('swapcur','Поменять очерёдность'));
+if(['prepare','countdown','running','finish'].includes(ph))actions.push(btn('abort','Отменить забег участника','danger'));
 if(['countdown','running','finish','first','compare'].includes(ph))actions.push(btn('restart','Перезапустить забег','danger'));
+if(['ready','prepare','countdown','running','finish','first','compare','ko'].includes(ph))actions.push(btn('cancel_pair','Отменить забеги пары','danger'));
 if(ph==='winner'&&m.stage==='2')actions.push(btn('podium','Показать пьедестал',next?'':'main'));
 if(['winner','podium'].includes(ph)&&!next)actions.push(btn('end','Показать чемпионов турнира','main'));
 if(['queue','ready','first','compare','winner','podium'].includes(ph))actions.push(btn('grid',s.overlay?'Вернуть перебивку':'Показать сетку'));
@@ -77,6 +80,9 @@ if(a==='reset_bracket'){
         return act('reset_bracket',{rev:revision})
     })
 }
+if(a==='swapcur'){await act('swap',{id:s.current});return}
+if(a==='abort'){let m=getmatch(s.current);return confirmOp('Отменить забег участника?',name(m.people[s.slot])+': текущая попытка будет отменена без результата, участник вернётся к допуску на старт. Поздний финиш этой попытки от дорожки не засчитается.','abort')}
+if(a==='cancel_pair'){let m=getmatch(s.current);return confirmOp('Отменить забеги пары?','Пара '+m.n+' ('+m.people.map(name).join(' × ')+') вернётся в очередь, результаты обоих участников будут удалены.','cancel_pair')}
 if(a==='unlock')return confirmOp('Вернуть сетку в черновик?','Снова станут доступны замены и редактирование очереди.','unlock');
 if(a==='new')return confirmOp('Начать новый турнир?','Текущая сетка и результаты будут очищены. Список участников сохранится.','new');
 if(a==='shuffle')return confirmOp('Перемешать сетку?','Состав пар и порядок стартов в черновике будут определены заново.','draw');

@@ -193,3 +193,112 @@ test('interrupted attempt is returned to the start gate after restart', () => {
   assert.equal(v.phase, 'ready');
   assert.equal(v.attempt, null);
 });
+
+function lockedMale16() {
+  const svc = new KnockoutService(null);
+  act(svc, 'csv', { csv: venueCsv, division: 'male' });
+  act(svc, 'draw', {});
+  act(svc, 'lock');
+  return svc;
+}
+
+test('second runner of any pair can start first (swap after lock, before any start)', () => {
+  const svc = lockedMale16();
+  const pick = svc.read().matches.filter((m) => m.available)[6];
+  act(svc, 'call', { id: pick.id });
+  let v = act(svc, 'swap', { id: pick.id });
+  assert.equal(v.phase, 'ready');
+  const m = v.matches.find((x) => x.id === pick.id)!;
+  assert.deepEqual(m.people, [pick.people[1], pick.people[0]]);
+  assert.equal(v.nextParticipantId, pick.people[1]);
+  v = act(svc, 'start');
+  assert.equal(v.activeParticipantId, pick.people[1]);
+  assert.equal(tdTable(v, '').runner1Id, pick.people[1]); // TD: runner1 = who starts first
+  assert.throws(() => act(svc, 'swap', { id: pick.id }), /до первого старта/);
+});
+
+test('abort cancels one runner attempt; late TD finish is acknowledged but not counted', () => {
+  const svc = lockedMale16();
+  act(svc, 'call');
+  act(svc, 'start');
+  let v = expireCountdown(svc);
+  const old = v.attempt!;
+  v = act(svc, 'abort');
+  assert.equal(v.phase, 'ready');
+  assert.equal(v.attempt, null);
+  assert.ok(svc.ownsRunSession(old));
+  assert.deepEqual(svc.runResult({ runSessionId: old, resultTime: 200, distance: 1000 }), { accepted: true, ignored: true });
+  assert.deepEqual(svc.read().matches.find((m) => m.id === v.current)!.times, [null, null]);
+
+  // first runner finishes, second aborts after a recorded finish → only second result is removed
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  svc.runResult({ runSessionId: v.attempt, resultTime: 230, distance: 1000 });
+  act(svc, 'result');
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  const second = v.attempt!;
+  svc.runResult({ runSessionId: second, resultTime: 231, distance: 1000 });
+  v = act(svc, 'abort');
+  assert.equal(v.phase, 'first');
+  assert.deepEqual(v.matches.find((m) => m.id === v.current)!.times, [230000, null]);
+  assert.deepEqual(svc.runResult({ runSessionId: second, resultTime: 231, distance: 1000 }), { accepted: true, ignored: true });
+  // run again → pair completes normally
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  svc.runResult({ runSessionId: v.attempt, resultTime: 225, distance: 1000 });
+  act(svc, 'result');
+  v = act(svc, 'winner');
+  const m = v.matches.find((x) => x.id === v.current)!;
+  assert.equal(m.winner, m.people[1]);
+});
+
+test('abort from prepare simply returns to the start gate', () => {
+  const svc = lockedMale16();
+  act(svc, 'call');
+  act(svc, 'prepare');
+  const v = act(svc, 'abort');
+  assert.equal(v.phase, 'ready');
+});
+
+test('cancel_pair returns the pair to the queue with clean results; another pair can be called', () => {
+  const svc = lockedMale16();
+  const [a, b] = svc.read().matches.filter((m) => m.available);
+  act(svc, 'call', { id: b.id });
+  act(svc, 'start');
+  let v = expireCountdown(svc);
+  const first = v.attempt!;
+  svc.runResult({ runSessionId: first, resultTime: 240, distance: 1000 });
+  act(svc, 'result');
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  const running = v.attempt!;
+  v = act(svc, 'cancel_pair');
+  assert.equal(v.phase, 'queue');
+  assert.equal(v.current, null);
+  assert.equal(v.attempt, null);
+  const mb = v.matches.find((m) => m.id === b.id)!;
+  assert.deepEqual(mb.times, [null, null]);
+  assert.equal(mb.done, false);
+  assert.ok(mb.available);
+  for (const id of [first, running]) {
+    assert.deepEqual(svc.runResult({ runSessionId: id, resultTime: 1, distance: 1000 }), { accepted: true, ignored: true });
+  }
+  v = act(svc, 'call', { id: a.id });
+  assert.equal(v.current, a.id);
+  assert.equal(v.phase, 'ready');
+  // cancelled pair can be called again later
+  act(svc, 'cancel_pair');
+  v = act(svc, 'call', { id: b.id });
+  assert.equal(v.phase, 'ready');
+});
+
+test('restart retires the superseded attempt', () => {
+  const svc = lockedMale16();
+  act(svc, 'call');
+  act(svc, 'start');
+  const v = expireCountdown(svc);
+  const old = v.attempt!;
+  act(svc, 'restart');
+  assert.deepEqual(svc.runResult({ runSessionId: old, resultTime: 1, distance: 1000 }), { accepted: true, ignored: true });
+});

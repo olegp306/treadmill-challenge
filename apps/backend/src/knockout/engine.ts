@@ -66,6 +66,8 @@ export interface State {
   bronze: boolean;
   overlay?: 'grid' | null;
   accepted?: Record<string, string>;
+  /** Extension: attempts cancelled by the operator (abort / restart / cancel_pair). Late TD finishes are acknowledged and ignored. */
+  cancelled?: Record<string, string>;
   /** Extension (not in reference): send the standard OSC runSession to the treadmill on start. */
   treadmill?: boolean;
   /** Extension: stable id of the tournament for TD `contestChanged`. */
@@ -247,6 +249,11 @@ export function infer(s: State, m: Match): [boolean, string | null] {
   return [true, runners[a < b ? 0 : 1]];
 }
 
+/** Remember a superseded attempt so a late TD result is acknowledged but not counted. */
+function retire(s: State): void {
+  if (s.attempt && !s.accepted?.[s.attempt]) (s.cancelled ??= {})[s.attempt] = s.current ?? '';
+}
+
 function finishPair(s: State, m: Match): void {
   const [ok, winner] = infer(s, m);
   require(ok, 'При равном времени назначьте перебежку.');
@@ -405,6 +412,19 @@ export function action(s: State, cmd: string, d: ActionData): void {
     s.countdown = Number(d.countdown ?? s.countdown);
     require(s.countdown === 15 || s.countdown === 30, 'Допустимый отсчёт 15 или 30 с.');
     draw(s);
+  } else if (cmd === 'swap' && ph !== 'draft') {
+    // Extension: choose who runs first in the called pair, before anybody started.
+    const t = cur();
+    require(d.id == null || d.id === t.id, 'Поменять очерёдность можно только у текущей пары.');
+    require(
+      (ph === 'ready' || (ph === 'prepare' && i === 0)) &&
+        t.times.every((x) => x == null) &&
+        t.dns.every((x) => !x),
+      'Очерёдность меняется до первого старта пары.'
+    );
+    t.refs.reverse();
+    s.slot = 0;
+    flow(s, 'ready');
   } else if (cmd === 'swap' || cmd === 'move' || cmd === 'replace') {
     require(ph === 'draft', 'Правки доступны до фиксации сетки.');
     const t = match(s, String(d.id));
@@ -483,9 +503,44 @@ export function action(s: State, cmd: string, d: ActionData): void {
       t.times[j] = null;
       t.dns[j] = false;
     }
+    retire(s);
     s.slot = idx;
     s.attempt = uid();
     flow(s, 'countdown');
+  } else if (cmd === 'abort') {
+    // Extension: cancel one runner's attempt without issuing a new one.
+    require(['prepare', 'countdown', 'running', 'finish'].includes(ph), 'Отменять нечего: забег участника не начат.');
+    const t = cur();
+    if (ph !== 'prepare') {
+      t.times[i] = null;
+      t.dns[i] = false;
+      if (s.attempt && s.accepted?.[s.attempt]) {
+        delete s.accepted[s.attempt];
+        (s.cancelled ??= {})[s.attempt] = t.id;
+      } else retire(s);
+    }
+    s.attempt = null;
+    flow(s, i === 0 ? 'ready' : 'first');
+  } else if (cmd === 'cancel_pair') {
+    // Extension: cancel all runs of the called pair and return it to the queue.
+    require(
+      ['ready', 'prepare', 'countdown', 'running', 'finish', 'first', 'compare', 'ko'].includes(ph),
+      'Нет активной пары для отмены.'
+    );
+    const t = cur();
+    retire(s);
+    for (const [aid, mid] of Object.entries(s.accepted ?? {})) {
+      if (mid === t.id) {
+        delete s.accepted![aid];
+        (s.cancelled ??= {})[aid] = t.id;
+      }
+    }
+    t.times = [null, null];
+    t.dns = [false, false];
+    s.current = null;
+    s.attempt = null;
+    s.slot = 0;
+    flow(s, 'queue');
   } else if (cmd === 'ko') {
     require(ph === 'compare' && m && infer(s, m)[0], 'Сначала определите исход пары.');
     flow(s, 'ko');
