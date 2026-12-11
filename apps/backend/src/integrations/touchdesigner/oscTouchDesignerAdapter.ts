@@ -81,3 +81,10 @@ export const oscTouchDesignerAdapter: TouchDesignerIntegration = {
     return null;
   },
 };
+
+/** Send an arbitrary OSC message to TouchDesigner on the same host/port (used by the 1K Knockout console). */
+export function sendRawOscToTouchDesigner(address: string, args: Array<{ type: 's' | 'i' | 'f'; value: string | number }>): void {
+  ensureOpened();
+  udpPort.send({ address, args });
+  console.log(`[TouchDesigner OSC] sent ${address} -> ${remoteAddress}:${remotePort} ${JSON.stringify(args.map((a) => a.value))}`);
+}

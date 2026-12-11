@@ -1,0 +1,550 @@
+/**
+ * 1K Knockout tournament engine.
+ *
+ * Faithful TypeScript port of the TouchDesigner reference `1K-Knockout-Web/src/engine.py` (2026-12-10).
+ * Field names, phase codes and command names are part of the contract that TouchDesigner scenes read
+ * (`GET /knockout/api/state`, `integration/state.py`), so do not rename them.
+ */
+import { randomBytes, randomInt } from 'node:crypto';
+
+export type Gender = 'female' | 'male';
+export type Status = 'ready' | 'absent' | 'reserve' | 'out';
+export type Stage = 'pre' | '16' | '8' | '4' | 'bronze' | '2';
+export type Phase =
+  | 'registration'
+  | 'draft'
+  | 'queue'
+  | 'ready'
+  | 'prepare'
+  | 'countdown'
+  | 'running'
+  | 'finish'
+  | 'first'
+  | 'compare'
+  | 'ko'
+  | 'winner'
+  | 'standby'
+  | 'podium'
+  | 'end';
+
+/** Slot source: participant, winner of match, loser of match. */
+export type Ref = ['p' | 'w' | 'l', string];
+
+export interface Person {
+  id: string;
+  first: string;
+  last: string;
+  g: Gender;
+  status: Status;
+}
+
+export interface Match {
+  id: string;
+  g: Gender;
+  stage: Stage;
+  n: number;
+  refs: Ref[];
+  times: [number | null, number | null];
+  dns: [boolean, boolean];
+  done: boolean;
+  winner: string | null;
+}
+
+export interface State {
+  rev: number;
+  roster: Person[];
+  matches: Match[];
+  direct: Partial<Record<Gender, string[]>>;
+  locked: boolean;
+  phase: Phase;
+  current: string | null;
+  slot: number;
+  attempt: string | null;
+  since: number;
+  previous: Phase | null;
+  countdown: number;
+  bronze: boolean;
+  overlay?: 'grid' | null;
+  accepted?: Record<string, string>;
+  /** Extension (not in reference): send the standard OSC runSession to the treadmill on start. */
+  treadmill?: boolean;
+  /** Extension: stable id of the tournament for TD `contestChanged`. */
+  tournamentId?: string;
+}
+
+export interface ViewMatch extends Match {
+  people: (string | null)[];
+  available: boolean;
+}
+
+export interface View extends Omit<State, 'matches'> {
+  matches: ViewMatch[];
+  activeParticipantId: string | null;
+  nextParticipantId: string | null;
+}
+
+export const ROUND: Record<string, string> = { '16': '1/8 финала', '8': '1/4 финала', '4': 'Полуфинал', '2': 'Финал' };
+export const GENDERS: Gender[] = ['female', 'male'];
+const STAGES: Stage[] = ['pre', '16', '8', '4', 'bronze', '2'];
+const STATUSES: Status[] = ['ready', 'absent', 'reserve', 'out'];
+
+export class KnockoutError extends Error {}
+
+export function require(test: unknown, message: string): asserts test {
+  if (!test) throw new KnockoutError(message);
+}
+
+export function uid(): string {
+  return randomBytes(6).toString('hex');
+}
+
+const now = (): number => Date.now() / 1000;
+
+function shuffle<T>(list: T[]): void {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+}
+
+export function person(first: unknown, last: unknown, gender: unknown, status: unknown = 'ready', pid?: string | null): Person {
+  const f = String(first ?? '').trim();
+  const l = String(last ?? '').trim();
+  require(f && l && f.length <= 70 && l.length <= 70, 'Укажите имя и фамилию длиной до 70 символов.');
+  require(
+    GENDERS.includes(gender as Gender) && STATUSES.includes(status as Status),
+    'Проверьте зачёт и статус.'
+  );
+  return { id: pid || uid(), first: f, last: l, g: gender as Gender, status: status as Status };
+}
+
+export function initial(roster: Person[]): State {
+  return {
+    rev: 0,
+    roster,
+    matches: [],
+    direct: {},
+    locked: false,
+    phase: 'registration',
+    current: null,
+    slot: 0,
+    attempt: null,
+    since: now(),
+    previous: null,
+    countdown: 15,
+    bronze: true,
+  };
+}
+
+export function match(s: { matches: Match[] }, mid: string | null | undefined): Match | undefined {
+  return s.matches.find((m) => m.id === mid);
+}
+
+function flow(s: State, phase: Phase): void {
+  s.phase = phase;
+  s.since = now();
+  s.overlay = null;
+}
+
+function newmatch(s: State, g: Gender, stage: Stage, pos: number, refs: Ref[]): string {
+  const m: Match = {
+    id: `${g}-${stage}-${pos}`,
+    g,
+    stage,
+    n: pos,
+    refs,
+    times: [null, null],
+    dns: [false, false],
+    done: false,
+    winner: null,
+  };
+  s.matches.push(m);
+  return m.id;
+}
+
+function bitLength(n: number): number {
+  return n <= 0 ? 0 : Math.floor(Math.log2(n)) + 1;
+}
+
+export function draw(s: State): void {
+  require(!s.locked, 'Сетка уже зафиксирована.');
+  require(!s.roster.some((p) => p.status === 'absent'), 'Сначала замените или снимите отсутствующих.');
+  s.matches = [];
+  s.direct = {};
+  for (const g of GENDERS) {
+    const ids = s.roster.filter((p) => p.g === g && p.status === 'ready').map((p) => p.id);
+    if (!ids.length) continue;
+    require(ids.length >= 2 && ids.length <= 32, 'Для зачёта требуется от 2 до 32 готовых участников.');
+    shuffle(ids);
+    let size = Math.min(16, 1 << (bitLength(ids.length) - 1));
+    const prelim = ids.length - size;
+    const direct = ids.slice(0, size - prelim);
+    s.direct[g] = [...direct];
+    let refs: Ref[] = direct.map((p) => ['p', p] as Ref);
+    for (let j = 0; j < prelim; j++) {
+      const pair = ids.slice(direct.length + 2 * j, direct.length + 2 * j + 2);
+      refs.push(['w', newmatch(s, g, 'pre', j + 1, pair.map((p) => ['p', p] as Ref))]);
+    }
+    shuffle(refs);
+    while (refs.length > 1) {
+      size = refs.length;
+      const made: string[] = [];
+      for (let j = 0; j < size; j += 2) {
+        made.push(newmatch(s, g, String(size) as Stage, Math.floor(j / 2) + 1, refs.slice(j, j + 2)));
+      }
+      refs = made.map((mid) => ['w', mid] as Ref);
+      if (size === 4 && s.bronze !== false) {
+        newmatch(s, g, 'bronze', 1, made.map((mid) => ['l', mid] as Ref));
+      }
+    }
+  }
+  require(s.matches.length, 'Добавьте участников.');
+  s.matches.sort(
+    (a, b) =>
+      STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) ||
+      GENDERS.indexOf(a.g) - GENDERS.indexOf(b.g) ||
+      a.n - b.n
+  );
+  flow(s, 'draft');
+}
+
+function resolve(s: State, ref: Ref): string | null {
+  const [typ, val] = ref;
+  if (typ === 'p') return val;
+  const upstream = match(s, val)!;
+  if (!upstream.done) return null;
+  if (typ === 'w') return upstream.winner;
+  if (!upstream.winner) return null;
+  const people = slots(s, upstream);
+  for (let j = 0; j < people.length; j++) {
+    const x = people[j];
+    if (x && x !== upstream.winner && !upstream.dns[j]) return x;
+  }
+  return null;
+}
+
+export function slots(s: State, m: Match): (string | null)[] {
+  return m.refs.map((r) => resolve(s, r));
+}
+
+function resolved(s: State, m: Match): boolean {
+  return m.refs.every((r) => r[0] === 'p' || match(s, r[1])!.done);
+}
+
+export function group(s: State): Match[] {
+  const unfinished = s.matches.filter((m) => !m.done);
+  if (!unfinished.length) return [];
+  const first = unfinished[0];
+  return unfinished.filter((m) => m.stage === first.stage && m.g === first.g && resolved(s, m));
+}
+
+export function infer(s: State, m: Match): [boolean, string | null] {
+  const runners = slots(s, m);
+  const eligible = [0, 1].filter((i) => runners[i] && !m.dns[i]);
+  if (eligible.length < 2) return [true, eligible.length ? runners[eligible[0]] : null];
+  const [a, b] = m.times;
+  if (a == null || b == null || a === b) return [false, null];
+  return [true, runners[a < b ? 0 : 1]];
+}
+
+function finishPair(s: State, m: Match): void {
+  const [ok, winner] = infer(s, m);
+  require(ok, 'При равном времени назначьте перебежку.');
+  m.done = true;
+  m.winner = winner;
+  flow(s, 'winner');
+}
+
+// ---------------------------------------------------------------- CSV import
+
+function parseCsv(raw: string, delimiter: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (quoted) {
+      if (c === '"') {
+        if (raw[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else quoted = false;
+      } else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === delimiter) {
+      row.push(cell);
+      cell = '';
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && raw[i + 1] === '\n') i++;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+    } else cell += c;
+  }
+  if (cell || row.length) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((x) => x.trim()));
+}
+
+const HEADER_ALIASES: Record<string, string> = {
+  firstname: 'firstName',
+  'имя': 'firstName',
+  lastname: 'lastName',
+  'фамилия': 'lastName',
+  division: 'division',
+  gender: 'division',
+  sex: 'division',
+  'пол': 'division',
+  'зачёт': 'division',
+  'зачет': 'division',
+  participantid: 'participantId',
+  id: 'participantId',
+  status: 'status',
+  'статус': 'status',
+};
+
+function normalizeGender(v: string | undefined): Gender | null {
+  const x = String(v ?? '').trim().toLowerCase();
+  if (!x) return null;
+  if (['male', 'm', 'м', 'муж', 'мужской', 'мужчины', 'man', 'men'].includes(x)) return 'male';
+  if (['female', 'f', 'ж', 'жен', 'женский', 'женщины', 'woman', 'women'].includes(x)) return 'female';
+  return x as Gender; // person() reports the error
+}
+
+/**
+ * Reference format: `firstName,lastName,division[,participantId,status]`.
+ * Extension: Russian headers (`Фамилия;Имя[;Пол]`) and a default division for files without it.
+ */
+export function parseRoster(csvText: string, defaultDivision?: string | null): Person[] {
+  const raw = String(csvText ?? '').replace(/^﻿/, '');
+  require(raw.length < 100000, 'Слишком большой CSV.');
+  const firstLine = raw.split(/\r?\n/)[0] ?? '';
+  const rows = parseCsv(raw, firstLine.includes(';') ? ';' : ',');
+  require(rows.length > 1, 'Пустой CSV или повтор participantId.');
+  const header = rows[0].map((h) => HEADER_ALIASES[h.trim().toLowerCase()] ?? h.trim());
+  const fallback = normalizeGender(defaultDivision ?? undefined);
+  require(
+    header.includes('firstName') && header.includes('lastName') && (header.includes('division') || fallback),
+    'Колонки CSV: firstName,lastName,division. Дополнительно participantId,status. Либо Фамилия;Имя и выбранный зачёт.'
+  );
+  const entries = rows.slice(1).map((cells) => {
+    const r: Record<string, string> = {};
+    header.forEach((h, i) => (r[h] = (cells[i] ?? '').trim()));
+    return person(
+      r.firstName,
+      r.lastName,
+      normalizeGender(r.division) ?? fallback,
+      r.status || 'ready',
+      r.participantId || null
+    );
+  });
+  require(entries.length && new Set(entries.map((p) => p.id)).size === entries.length, 'Пустой CSV или повтор participantId.');
+  return entries;
+}
+
+// ---------------------------------------------------------------- commands
+
+export type ActionData = Record<string, unknown>;
+
+export function action(s: State, cmd: string, d: ActionData): void {
+  const ph = s.phase;
+  const m = match(s, s.current);
+  let i = s.slot;
+  const roster = s.roster;
+  const byid = new Map(roster.map((p) => [p.id, p]));
+  const get = (id: unknown): Person => {
+    const p = byid.get(String(id));
+    require(p, 'Участник не найден.');
+    return p;
+  };
+  const cur = (): Match => {
+    require(m, 'Пара не выбрана.');
+    return m;
+  };
+
+  if (cmd === 'grid') {
+    require(['queue', 'ready', 'first', 'compare', 'winner', 'podium'].includes(ph), 'Сетка недоступна во время забега.');
+    s.overlay = s.overlay ? null : 'grid';
+  } else if (cmd === 'unlock') {
+    require(ph === 'queue' && !s.current && !s.matches.some((x) => x.done), 'Первую пару уже вызвали.');
+    s.locked = false;
+    flow(s, 'draft');
+  } else if (cmd === 'new' || cmd === 'reset_bracket') {
+    if (cmd === 'new') require(ph === 'end', 'Турнир продолжается.');
+    else require(s.matches.length, 'Сетка уже пуста.');
+    const revision = s.rev;
+    const keep = { treadmill: s.treadmill, tournamentId: s.tournamentId };
+    const settings = cmd === 'reset_bracket' ? { bronze: s.bronze, countdown: s.countdown } : {};
+    Object.assign(s, initial(roster), settings, keep, { rev: revision, accepted: {}, overlay: null });
+  } else if (['add', 'csv', 'status', 'sub_roster'].includes(cmd)) {
+    require(!s.locked, 'Список уже зафиксирован.');
+    if (cmd === 'add') roster.push(person(d.first, d.last, d.g, d.status ?? 'ready'));
+    else if (cmd === 'csv') {
+      const entries = parseRoster(String(d.csv ?? ''), d.division as string | undefined);
+      roster.splice(0, roster.length, ...entries);
+    } else if (cmd === 'status') {
+      const p = get(d.id);
+      require(STATUSES.includes(d.status as Status), 'Неизвестный статус.');
+      p.status = d.status as Status;
+    } else {
+      const p = get(d.id);
+      const q = get(d.other);
+      require(q.status === 'reserve' && p.g === q.g, 'Выберите резервиста этого зачёта.');
+      p.status = 'out';
+      q.status = 'ready';
+    }
+    s.matches = [];
+    s.direct = {};
+    flow(s, 'registration');
+  } else if (cmd === 'draw') {
+    s.bronze = Boolean(d.bronze ?? s.bronze ?? true);
+    s.countdown = Number(d.countdown ?? s.countdown);
+    require(s.countdown === 15 || s.countdown === 30, 'Допустимый отсчёт 15 или 30 с.');
+    draw(s);
+  } else if (cmd === 'swap' || cmd === 'move' || cmd === 'replace') {
+    require(ph === 'draft', 'Правки доступны до фиксации сетки.');
+    const t = match(s, String(d.id));
+    require(t, 'Пара не найдена.');
+    if (cmd === 'swap') t.refs.reverse();
+    else if (cmd === 'move') {
+      const j = s.matches.indexOf(t);
+      const k = j + Number(d.delta);
+      require(Math.abs(j - k) === 1 && k >= 0 && k < s.matches.length, 'Край очереди.');
+      const peer = s.matches[k];
+      require(t.g === peer.g && t.stage === peer.stage, 'Край очереди стадии.');
+      s.matches[j] = peer;
+      s.matches[k] = t;
+    } else {
+      const ref = t.refs[Number(d.slot)];
+      const q = byid.get(String(d.other));
+      require(ref && ref[0] === 'p' && q && q.status === 'reserve' && q.g === t.g, 'Нужен резервист этого зачёта и известный участник.');
+      const old = ref[1];
+      get(old).status = 'out';
+      q.status = 'ready';
+      ref[1] = q.id;
+      s.direct[t.g] = (s.direct[t.g] ?? []).map((pid) => (pid === old ? q.id : pid));
+    }
+  } else if (cmd === 'lock') {
+    require(ph === 'draft', 'Сначала проведите жеребьёвку.');
+    s.locked = true;
+    flow(s, 'queue');
+  } else if (cmd === 'call') {
+    require(['winner', 'queue', 'podium'].includes(ph), 'Сначала завершите текущую пару.');
+    const choices = group(s);
+    const t = d.id ? choices.find((x) => x.id === d.id) : choices[0];
+    require(t, 'Выберите доступную пару текущей стадии.');
+    s.current = t.id;
+    s.slot = 0;
+    s.attempt = null;
+    const people = slots(s, t);
+    if (people.every(Boolean)) flow(s, 'ready');
+    else {
+      t.dns = [!people[0], !people[1]];
+      flow(s, 'compare');
+    }
+  } else if (cmd === 'prepare') {
+    require(ph === 'ready' || ph === 'first', 'Подготовка сейчас недоступна.');
+    s.slot = Number(ph === 'first');
+    flow(s, 'prepare');
+  } else if (cmd === 'start') {
+    require(['ready', 'first', 'prepare'].includes(ph), 'Старт сейчас недоступен.');
+    s.slot = ph === 'prepare' ? i : Number(ph === 'first');
+    s.attempt = uid();
+    flow(s, 'countdown');
+  } else if (cmd === 'finish') {
+    require(ph === 'running' && d.attempt === s.attempt, 'Попытка уже сменилась.');
+    const sec = Number(d.seconds);
+    require(Number.isFinite(sec) && sec > 0 && sec < 9999 && Math.round(sec * 1000) > 0, 'Проверьте время в секундах.');
+    const t = cur();
+    t.times[i] = Math.round(sec * 1000);
+    (s.accepted ??= {})[s.attempt!] = t.id;
+    flow(s, 'finish');
+  } else if (cmd === 'result') {
+    require(ph === 'finish', 'Сначала нужен финиш.');
+    flow(s, i === 0 ? 'first' : 'compare');
+  } else if (cmd === 'dns') {
+    require(['ready', 'first', 'prepare'].includes(ph), 'Неявка отмечается до старта.');
+    i = ph === 'prepare' ? i : Number(ph === 'first');
+    cur().dns[i] = true;
+    s.slot = i;
+    flow(s, i === 0 ? 'first' : 'compare');
+  } else if (cmd === 'restart') {
+    require(['countdown', 'running', 'finish', 'first', 'compare'].includes(ph), 'Перебежка недоступна.');
+    const t = cur();
+    const idx = Number(d.slot ?? i);
+    require((idx === 0 || idx === 1) && (ph === 'compare' || idx === i), 'Выберите текущую попытку.');
+    require(slots(s, t)[idx], 'Слот пуст.');
+    // Replay of slot 1 after the second finisher invalidates both attempts.
+    for (let j = idx; j < 2; j++) {
+      t.times[j] = null;
+      t.dns[j] = false;
+    }
+    s.slot = idx;
+    s.attempt = uid();
+    flow(s, 'countdown');
+  } else if (cmd === 'ko') {
+    require(ph === 'compare' && m && infer(s, m)[0], 'Сначала определите исход пары.');
+    flow(s, 'ko');
+  } else if (cmd === 'winner') {
+    require(ph === 'compare' || ph === 'ko', 'Сначала покажите сравнение.');
+    finishPair(s, cur());
+  } else if (cmd === 'standby') {
+    require(['queue', 'ready', 'first', 'winner', 'podium', 'end'].includes(ph), 'Дождитесь окончания забега.');
+    s.previous = ph;
+    flow(s, 'standby');
+  } else if (cmd === 'resume') {
+    require(ph === 'standby', 'Эфир уже активен.');
+    flow(s, s.previous ?? 'queue');
+    s.previous = null;
+  } else if (cmd === 'podium') {
+    require(ph === 'winner' && m?.stage === '2', 'Зачёт ещё не завершён.');
+    flow(s, 'podium');
+  } else if (cmd === 'end') {
+    require((ph === 'winner' || ph === 'podium') && !group(s).length, 'Остались пары.');
+    flow(s, 'end');
+  } else if (cmd === 'treadmill') {
+    // Extension: operator toggle "send start to the treadmill" (OSC /treadmill/runSession).
+    s.treadmill = Boolean(d.on);
+  } else {
+    throw new KnockoutError('Неизвестное действие.');
+  }
+}
+
+export function advance(s: State): boolean {
+  if (s.phase === 'countdown' && now() - s.since >= s.countdown) {
+    flow(s, 'running');
+    return true;
+  }
+  return false;
+}
+
+export function view(s: State): View {
+  const v = structuredClone(s) as unknown as View;
+  const available = new Set(group(s).map((q) => q.id));
+  for (const vm of v.matches) {
+    vm.people = slots(s, match(s, vm.id)!);
+    vm.available = available.has(vm.id);
+  }
+  const current = v.matches.find((x) => x.id === v.current);
+  v.activeParticipantId = null;
+  v.nextParticipantId = null;
+  if (current) {
+    const i = v.slot;
+    const phase = v.phase;
+    const ids = current.people;
+    if (phase === 'countdown' || phase === 'running') v.activeParticipantId = ids[i];
+    if (phase === 'ready' || phase === 'prepare' || phase === 'first') {
+      v.nextParticipantId = ids[phase === 'first' ? 1 : phase === 'prepare' ? i : 0];
+    } else if ((phase === 'countdown' || phase === 'running' || phase === 'finish') && i === 0) {
+      v.nextParticipantId = ids[1];
+    } else if (phase === 'winner' || phase === 'podium') {
+      const queue = group(s);
+      if (queue.length) v.nextParticipantId = slots(s, queue[0])[0];
+    }
+  }
+  return v;
+}
