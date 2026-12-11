@@ -83,10 +83,38 @@ export interface View extends Omit<State, 'matches'> {
   matches: ViewMatch[];
   activeParticipantId: string | null;
   nextParticipantId: string | null;
+  /** Extension: required runners per division and the operator hint when the roster does not match. */
+  fieldSize: number;
+  fieldProblem: string | null;
 }
 
 export const ROUND: Record<string, string> = { '16': '1/8 финала', '8': '1/4 финала', '4': 'Полуфинал', '2': 'Финал' };
 export const GENDERS: Gender[] = ['female', 'male'];
+/**
+ * Extension: the event runs exactly FIELD_SIZE runners per division (16 best → 8 pairs of 1/8).
+ * More can be registered, but extra ones must be set to reserve/out before the draw.
+ * KNOCKOUT_FIELD_SIZE=0 restores the reference behaviour (2–32 with preliminary heats).
+ */
+export const FIELD_SIZE = Number(process.env.KNOCKOUT_FIELD_SIZE ?? 16);
+const GENDER_RU: Record<Gender, string> = { male: 'Мужчины', female: 'Женщины' };
+
+/** Russian hint for the operator: how many to remove/add per division, or null when the field is valid. */
+export function fieldProblem(roster: Person[]): string | null {
+  if (!FIELD_SIZE) return null;
+  const parts: string[] = [];
+  for (const g of GENDERS) {
+    const ready = roster.filter((p) => p.g === g && p.status === 'ready').length;
+    if (!ready || ready === FIELD_SIZE) continue;
+    const diff = ready - FIELD_SIZE;
+    parts.push(
+      diff > 0
+        ? `${GENDER_RU[g]}: готовы ${ready}, бежать должны ${FIELD_SIZE}. Уберите ${diff} — поставьте им статус «Резерв» или «Снят».`
+        : `${GENDER_RU[g]}: готовы ${ready}, бежать должны ${FIELD_SIZE}. Добавьте ещё ${-diff} или верните из резерва.`
+    );
+  }
+  return parts.length ? parts.join(' ') : null;
+}
+
 const STAGES: Stage[] = ['pre', '16', '8', '4', 'bronze', '2'];
 const STATUSES: Status[] = ['ready', 'absent', 'reserve', 'out'];
 
@@ -171,6 +199,8 @@ function bitLength(n: number): number {
 export function draw(s: State): void {
   require(!s.locked, 'Сетка уже зафиксирована.');
   require(!s.roster.some((p) => p.status === 'absent'), 'Сначала замените или снимите отсутствующих.');
+  const problem = fieldProblem(s.roster);
+  require(!problem, problem ?? '');
   s.matches = [];
   s.direct = {};
   for (const g of GENDERS) {
@@ -587,6 +617,8 @@ export function view(s: State): View {
   const current = v.matches.find((x) => x.id === v.current);
   v.activeParticipantId = null;
   v.nextParticipantId = null;
+  v.fieldSize = FIELD_SIZE;
+  v.fieldProblem = s.locked || s.matches.length ? null : fieldProblem(s.roster);
   if (current) {
     const i = v.slot;
     const phase = v.phase;

@@ -54,14 +54,27 @@ test('venue CSV "Фамилия;Имя" + male division → 16 runners, 8 pairs 
   assert.equal(everyone.size, 16);
 });
 
-test('reference CSV format with division column and 20 women → 4 preliminary pairs', () => {
+test('reference CSV format; 20 registered women must be cut to exactly 16 before the draw', () => {
   const rows = ['participantId,firstName,lastName,division,status'];
   for (let i = 1; i <= 20; i++) rows.push(`w${i},Имя,Фамилия ${i},female,ready`);
   const svc = new KnockoutService(null);
-  act(svc, 'csv', { csv: rows.join('\r\n') });
-  const v = act(svc, 'draw', {});
-  assert.equal(v.matches.filter((m) => m.stage === 'pre').length, 4);
-  assert.equal(v.direct.female?.length, 12);
+  let v = act(svc, 'csv', { csv: rows.join('\r\n') });
+  assert.match(v.fieldProblem ?? '', /Уберите 4/);
+  assert.throws(() => act(svc, 'draw', {}), /Уберите 4/);
+  for (const id of ['w17', 'w18']) act(svc, 'status', { id, status: 'reserve' });
+  for (const id of ['w19', 'w20']) act(svc, 'status', { id, status: 'out' });
+  v = svc.read();
+  assert.equal(v.fieldProblem, null);
+  v = act(svc, 'draw', {});
+  assert.equal(v.matches.filter((m) => m.stage === 'pre').length, 0);
+  assert.equal(v.matches.filter((m) => m.stage === '16').length, 8);
+  assert.ok(!v.matches.some((m) => m.refs.some((r) => ['w17', 'w18', 'w19', 'w20'].includes(r[1]))));
+});
+
+test('fewer than 16 ready runners blocks the draw with an "add" hint', () => {
+  const svc = new KnockoutService(null);
+  act(svc, 'csv', { csv: venueCsv.split('\n').slice(0, 15).join('\n'), division: 'male' });
+  assert.throws(() => act(svc, 'draw', {}), /Добавьте ещё 2/);
 });
 
 test('any available pair can be called; full pair cycle with TD run-result and duplicates', () => {
