@@ -17,6 +17,7 @@ Format: `[MAJOR.MINOR.PATCH]` — SemVer-ish (see `docs/VERSIONING.md`).
 - Связь с TD: таблица `state.py` (`/knockout/api/td`), блок `contest`, OSC `/treadmill/contestChanged`, опциональный штатный `/treadmill/runSession`; финиш на штатном `/api/run-result` уходит в турнир.
 - `integration/touchdesigner/knockout/consoleServer.py` — подключение проекта TD по URL без правок сцен; превью «Большой экран» показывает макеты экранов TD по фазам.
 - Документ для разработчика TD: `docs/knockout-touchdesigner-ru.md`.
+- Инструкция выкладки проверенной версии на сервер магазина (тег, сверка версии, новая папка рядом, перенос данных, откат): `docs/deploy-release-ru.md`.
 
 ### Verification
 
