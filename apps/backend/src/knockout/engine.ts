@@ -486,7 +486,10 @@ export function action(s: State, cmd: string, d: ActionData): void {
     s.locked = true;
     flow(s, 'queue');
   } else if (cmd === 'call') {
-    require(['winner', 'queue', 'podium'].includes(ph), 'Сначала завершите текущую пару.');
+    // Extension: a pair may also be called straight from Idle that followed a finished pair.
+    const fromIdle = ph === 'standby' && ['winner', 'queue', 'podium'].includes(s.previous ?? '');
+    require(['winner', 'queue', 'podium'].includes(ph) || fromIdle, 'Сначала завершите текущую пару.');
+    if (fromIdle) s.previous = null;
     const choices = group(s);
     const t = d.id ? choices.find((x) => x.id === d.id) : choices[0];
     require(t, 'Выберите доступную пару текущей стадии.');
@@ -500,8 +503,11 @@ export function action(s: State, cmd: string, d: ActionData): void {
       flow(s, 'compare');
     }
   } else if (cmd === 'prepare') {
-    require(ph === 'ready' || ph === 'first', 'Подготовка сейчас недоступна.');
-    s.slot = Number(ph === 'first');
+    // Extension: «Приготовить участника» also works from Idle entered between runners.
+    const back = ph === 'standby' && (s.previous === 'ready' || s.previous === 'first') ? s.previous : null;
+    require(ph === 'ready' || ph === 'first' || back, 'Подготовка сейчас недоступна.');
+    s.slot = Number((back ?? ph) === 'first');
+    s.previous = null;
     flow(s, 'prepare');
   } else if (cmd === 'start') {
     require(['ready', 'first', 'prepare'].includes(ph), 'Старт сейчас недоступен.');
@@ -583,6 +589,11 @@ export function action(s: State, cmd: string, d: ActionData): void {
   } else if (cmd === 'standby') {
     require(['queue', 'ready', 'first', 'winner', 'podium', 'end'].includes(ph), 'Дождитесь окончания забега.');
     s.previous = ph;
+    flow(s, 'standby');
+  } else if (cmd === 'close_pair') {
+    // Extension: «Завершить забег пары» → Idle; the next pair is called from there.
+    require(ph === 'winner', 'Сначала покажите победителя.');
+    s.previous = 'winner';
     flow(s, 'standby');
   } else if (cmd === 'resume') {
     require(ph === 'standby', 'Эфир уже активен.');

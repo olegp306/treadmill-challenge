@@ -333,3 +333,38 @@ test('legacy statuses collapse to Готов / Не готов, including restor
   act(restored, 'status', { id: restored.state.roster[1].id, status: 'ready' });
   assert.equal(restored.read().roster[1].status, 'ready');
 });
+
+test('meeting flow: Idle between runners, «Приготовить участника 2» from Idle, «Завершить забег пары» → Idle → next pair', () => {
+  const svc = new KnockoutService(null);
+  act(svc, 'csv', { csv: venueCsv, division: 'male' });
+  act(svc, 'draw', { bronze: true, countdown: 15 });
+  act(svc, 'lock');
+  act(svc, 'call');
+  act(svc, 'prepare');
+  assert.equal(svc.state.phase, 'prepare');
+  act(svc, 'start');
+  let v = expireCountdown(svc);
+  svc.runResult({ runSessionId: v.attempt, resultTime: 250, distance: 1000 });
+  act(svc, 'result');
+  assert.equal(svc.state.phase, 'first');
+  act(svc, 'standby');
+  assert.equal(svc.state.phase, 'standby');
+  act(svc, 'prepare');
+  assert.equal(svc.state.phase, 'prepare');
+  assert.equal(svc.state.slot, 1);
+  assert.equal(svc.state.previous, null);
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  svc.runResult({ runSessionId: v.attempt, resultTime: 260, distance: 1000 });
+  act(svc, 'result');
+  assert.equal(svc.state.phase, 'compare');
+  act(svc, 'winner');
+  const first = svc.state.current;
+  act(svc, 'close_pair');
+  assert.equal(svc.state.phase, 'standby');
+  assert.throws(() => act(svc, 'prepare'));
+  act(svc, 'call');
+  assert.equal(svc.state.phase, 'ready');
+  assert.notEqual(svc.state.current, first);
+  assert.equal(svc.state.previous, null);
+});
