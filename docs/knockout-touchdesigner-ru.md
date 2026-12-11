@@ -1,84 +1,183 @@
-# 1K Knockout · 16 лучших — пульт и связь с TouchDesigner
+# 1K Knockout · 16 лучших — подключение TouchDesigner к пульту
 
-Пульт — перенос референс-проекта разработчика TD `1K-Knockout-Web` (2026-12-10) в наш бэкенд.
-Движок, фазы, команды и поля снимка совпадают 1:1 (`apps/backend/src/knockout/engine.ts` ← `src/engine.py`).
+Документ для разработчика TouchDesigner. Здесь описано, как сцены TD получают состояние турнира из пульта
+treadmill-challenge, какие есть команды и поля и как проверить связь.
 
-## Запуск
+Пульт перенесён из референс-проекта TD `1K-Knockout-Web` (2026-12-10). Движок, коды фаз, команды и имена полей
+совпадают 1:1 с `src/engine.py` (`apps/backend/src/knockout/engine.ts`). Расширения отмечены ниже.
 
-```
-pnpm install && pnpm run build:shared
-pnpm run dev            # или: pnpm run dev:backend
-```
+---
 
-В терминале бэкенда появится блок «1K Knockout»:
+## 1. Где работает пульт
 
-```
-Local:   http://127.0.0.1:3001/knockout/
-Network: http://192.168.x.x:3001/knockout/   (TD: http://192.168.x.x:3001/knockout/api/state)
-```
+Пульт обслуживает наш бэкенд (Node/Fastify, порт **3001**), отдельного процесса у него нет.
 
-- Пульт оператора: `http://<IP>:3001/knockout/` (компьютер или iPad в той же сети).
-- Через Vite тоже работает: `http://<IP>:5173/knockout/`.
-- Кнопка «Подключение TD / iPad» в пульте показывает все адреса.
-
-## Сценарий оператора
-
-1. **Участники → CSV.** Один общий файл на мероприятие: `Фамилия;Имя;Пол` (Пол = М/Ж), можно заявить больше 16.
-   Также принимается формат пульта TD `firstName,lastName,division[,participantId,status]` (`male`/`female`).
-   Кнопка «Импорт из CSV» сразу открывает выбор файла; колонка пола обязательна.
-   **В каждом зачёте должно остаться ровно 16 «Готов»**: лишним отмечается «Не готов» (переключатель Готов / Не готов в строке). Пока не 16, пульт пишет, сколько убрать/добавить, и не даёт провести жеребьёвку.
-   `KNOCKOUT_FIELD_SIZE` меняет размер (0 — поведение референса с отборочными забегами).
-2. **Провести жеребьёвку** (бронза, отсчёт 15/30 с) → вкладка «Сетка»: 16 участников = 8 пар 1/8.
-   Пары можно поменять местами, переставить, заменить резервистом. **Зафиксировать сетку.**
-3. **Пульт → Очередь → «Вызвать»** любую пару 1/8 → она становится активной (`ready`).
-4. **Старт** → `countdown` (15/30 с) → `running` → финиш (вручную или от TD) → «Подготовить второго» →
-   старт второго → «Сравнить результаты» → «Показать K.O.» → «Показать победителя».
-5. Следующая пара, затем 1/4, полуфиналы, бронза, финал, пьедестал, чемпионы.
-   «Режим ожидания» и «Показать сетку» доступны как в референсе.
-
-## Контракт для TouchDesigner (BASE = `http://<IP>:3001/knockout`)
-
-| Метод и путь | Назначение |
+| Что | Адрес |
 |---|---|
-| `GET BASE/api/state` | Полный снимок, как `GET /api/state` референса (`rev, phase, current, slot, attempt, since, countdown, overlay, roster, matches, activeParticipantId, nextParticipantId`) |
-| `GET BASE/api/td` (`?format=tsv`) | Готовая таблица `integration/state.py`: `state, revision, consoleURL, round, division, matchId, runSessionId, startOrder, winnerId, activeParticipantId, nextParticipantId, overlay, runner1Id, runner1, runner1TimeMs, runner2…` |
-| `GET BASE/api/contest` | Блок `contest` из TD_INTEGRATION.md §3 (`phase: pair_ready / attempt_issued / first_result / …`, `currentMatch.slots[]`, `nextMatch`, `podium`) |
-| `POST BASE/api/action` | Команды пульта `{cmd, rev, …}` с заголовком `X-Console-Key` (ключ выдаётся странице пульта) |
-| `POST BASE/api/run-result` | `{runSessionId, resultTime (сек), distance (м ≥ 1000)}`; повтор того же ID → `duplicate: true` |
-| `POST /api/run-result` | Штатный финиш TD. Если `runSessionId` — попытка турнира, результат уходит в турнир, обычная очередь не затрагивается |
-| `GET BASE/preview.jpg`, `POST BASE/api/preview` | Кадр большого экрана: TD присылает JPEG, пульт показывает его справа |
+| Пульт оператора (компьютер, iPad в той же сети) | `http://<IP>:3001/knockout/` |
+| **BASE для TouchDesigner** | `http://<IP>:3001/knockout` |
 
-Зачёт для выбора картинок: `division` в таблице TD / `matches[].g` / `contest.currentMatch.gender` = `male` или `female`.
+При запуске (`pnpm run dev` или `pnpm run start`) бэкенд печатает блок «1K Knockout» со всеми адресами в локальной сети.
+В пульте те же адреса показывает кнопка «Подключение TD / iPad».
 
-### Подключение проекта TD без правок сцен
+---
 
-`integration/touchdesigner/knockout/consoleServer.py` заменяет внутренний сервер референса:
-положить в Text DAT `/consoleServer`, задать `BASE`, вызывать `live.tick()` из Execute DAT (Frame Start).
-Script DAT с `integration/touchdesigner/knockout/state.py` (оригинал разработчика TD) работает как есть —
-проверено на живом бэкенде.
+## 2. Каналы связи (BASE = `http://<IP>:3001/knockout`)
 
-### OSC
-
-- `/treadmill/contestChanged tournamentId revision` — на каждое изменение (при `TD_ADAPTER=osc`, хост/порт
-  `TD_OSC_HOST`/`TD_OSC_PORT`). Выключить: `KNOCKOUT_OSC_NOTIFY=0`.
-- Переключатель «Старт на дорожку» (по умолчанию выкл.): при «Старт» бэкенд шлёт штатный
-  `/treadmill/runSession runSessionId=attempt participantId firstName lastName "" 1 "Золотой километр" golden_km`.
-  ExtRun меряет километр и отправляет финиш на `/api/run-result` — он засчитывается в пару.
-  Перед включением на площадке проверить с разработчиком TD поведение `PollQueue` (сессии турнира нет в `entries`).
-
-## Настройки
-
-| Переменная | По умолчанию | |
+| Метод и путь | Кто вызывает | Назначение |
 |---|---|---|
-| `KNOCKOUT_DATA_PATH` | `data/knockout-session.json` рядом с БД | Сохранение турнира, восстановление после перезапуска |
-| `KNOCKOUT_CONSOLE_KEY` | случайный на запуск | Постоянный ключ команд, если нужен внешний клиент |
-| `TD_CALLBACK_TOKEN` | — | Если задан, `BASE/api/run-result` и `BASE/api/preview` требуют `X-TD-Token` |
+| `GET  BASE/api/state` | TD (опрос 4 раза в секунду) | Полный снимок турнира. Поля как у `GET /api/state` референса |
+| `GET  BASE/api/td` | TD (по желанию) | Готовая плоская таблица `integration/state.py` (JSON; `?format=tsv` для Table DAT) |
+| `GET  BASE/api/contest` | TD (по желанию) | Блок `contest` из TD_INTEGRATION.md §3 |
+| `POST BASE/api/run-result` | TD | Финиш: `{"runSessionId","resultTime","distance"}` |
+| `POST /api/run-result` | TD (ExtRun, штатный адрес) | Тот же финиш. Если `runSessionId` — попытка турнира, финиш засчитывается в пару, обычная очередь не затрагивается |
+| `POST BASE/api/preview` | TD (по желанию) | JPEG кадра `out1` (`Content-Type: image/jpeg`), пульт показывает его справа |
+| `GET  BASE/preview.jpg` | пульт | Последний кадр TD. Если кадров нет больше 10 с, отдаётся макет экрана TD для текущей фазы |
+| `POST BASE/api/action` | только пульт | Команды оператора, заголовок `X-Console-Key` |
 
-## Быстрая проверка без TD
+Если на бэкенде задан `TD_CALLBACK_TOKEN`, запросы `run-result` и `preview` от TD должны нести заголовок `X-TD-Token`,
+как и штатный callback.
+
+### OSC (бэкенд → TD, при `TD_ADAPTER=osc`, хост и порт `TD_OSC_HOST` / `TD_OSC_PORT`)
+
+| Адрес | Аргументы | Когда |
+|---|---|---|
+| `/treadmill/contestChanged` | `tournamentId` (s), `revision` (i) | На каждое изменение состояния. По нему TD может сразу перечитать `BASE/api/state` |
+| `/treadmill/runSession` | штатные 8 аргументов, `runSessionId` = ID попытки, `runTypeKey` = `golden_km` | Только если в пульте включён «Старт на дорожку» (по умолчанию выключен) |
+
+---
+
+## 3. Подключение проекта TD без правок сцен
+
+Сцены референса читают состояние через `op('/consoleServer').module.live` (Script DAT `state.py`).
+Чтобы подключить их к нашему URL:
+
+1. Создать Text DAT **`/consoleServer`** и вставить в него `integration/touchdesigner/knockout/consoleServer.py`.
+2. Указать адрес: константа `BASE` в файле или `project.storage['KNOCKOUT_BASE'] = 'http://<IP>:3001/knockout'`.
+3. Добавить Execute DAT с вызовом на Frame Start:
+   ```python
+   def onFrameStart(frame):
+       op('/consoleServer').module.live.tick()
+   ```
+4. В `COOK_TARGETS` перечислить операторы, которые нужно перекешировать при новой ревизии
+   (по умолчанию `/KNOCKOUT_PREVIEW/state`).
+5. Опционально: в OSC In DAT на адрес `/treadmill/contestChanged` вызвать `op('/consoleServer').module.live.refresh()`.
+6. Опционально: отправлять кадр в пульт через `op('/consoleServer').module.live.send_preview(op('/KNOCKOUT_PREVIEW/out1'))`.
+
+Оригинальный `integration/touchdesigner/knockout/state.py` разработчика TD работает без изменений,
+это проверено на живом бэкенде. HTTP-запросы идут в фоновом потоке, операторы TD трогаются только в `tick()`.
+
+---
+
+## 4. Таблица для сцен (`BASE/api/td`, она же вывод `state.py`)
+
+| Ключ | Значение |
+|---|---|
+| `state` | Фаза пульта (см. раздел 5) |
+| `revision` | Ревизия, растёт при каждом изменении |
+| `consoleURL` | Адрес пульта |
+| `round` | Стадия текущей пары: `16` (1/8), `8` (1/4), `4` (полуфинал), `bronze`, `2` (финал) |
+| `division` | **Зачёт текущей пары: `male` / `female`. По нему выбирать мужские или женские картинки** |
+| `matchId` | ID пары, например `male-16-3` |
+| `runSessionId` | ID выданной попытки (пусто, если попытки нет) |
+| `startOrder` | Кто бежит: 1 или 2 |
+| `winnerId` | ID победителя пары после итога |
+| `activeParticipantId` | Кто сейчас на дорожке (отсчёт и бег) |
+| `nextParticipantId` | Кого объявлять следующим |
+| `overlay` | `grid`, когда оператор вывел сетку поверх кадра |
+| `runner1Id`, `runner1`, `runner1TimeMs` | Первый в паре: ID, «Имя Фамилия», время в мс |
+| `runner2Id`, `runner2`, `runner2TimeMs` | Второй в паре |
+
+Полный снимок `BASE/api/state` содержит ещё `roster` (участники с полями `id, first, last, g, status`), `matches`
+(все пары с полями `people`, `times`, `dns`, `done`, `winner`, `available`), `countdown` (15 или 30 с) и `since`
+(Unix-время начала фазы, нужно для таймера отсчёта).
+
+---
+
+## 5. Фазы и что показывать на экране
+
+| Фаза (`state`) | Шаг оператора | Экран TD (по референсу) |
+|---|---|---|
+| `registration` | Импорт и отметка «Готов» | Заставка 1K KNOCKOUT |
+| `draft` | Жеребьёвка, правка пар | Заставка |
+| `queue` | Сетка зафиксирована | Заставка или сетка |
+| `ready` | Пара вызвана | VS, стартует первый |
+| `prepare` | Подготовка бегуна | VS с выделением бегуна |
+| `countdown` | Отсчёт 15/30 с | Отсчёт и имя |
+| `running` | Забег | Графика бега, имя |
+| `finish` | Финиш попытки | Красная перебивка с временем |
+| `first` | Между забегами | VS, стартует второй, время первого |
+| `compare` | Сравнение | Итоги пары и разница |
+| `ko` | K.O. | Итоги пары, проигравший «вылетает» |
+| `winner` | Итог пары | Победитель пары и следующая стадия |
+| `standby` | Пауза | Заставка ожидания |
+| `podium` | Пьедестал зачёта | Пьедестал (мужской или женский) |
+| `end` | Чемпионы | Чемпионы мероприятия |
+
+`overlay = grid` поверх любой фазы означает, что нужно показать сетку зачёта.
+
+---
+
+## 6. Что делает оператор (чтобы понимать события)
+
+1. **Импорт из CSV.** Один файл на мероприятие: `Фамилия;Имя;Пол` (Пол = М/Ж). Принимается и формат пульта TD
+   `firstName,lastName,division[,participantId,status]`.
+2. **Готов / Не готов.** Статусов два, участвуют только «Готов». Жеребьёвка доступна, когда в **каждом зачёте
+   ровно 16 «Готов»**; иначе пульт пишет, скольких убрать или добавить. Из 16 получается 8 пар 1/8 в каждом зачёте.
+3. **Зафиксировать сетку → Вызвать любую пару** из очереди текущей стадии.
+4. **Поменять очерёдность** (расширение). До первого старта пары можно выбрать, кто бежит первым.
+   В таблице TD `runner1` — всегда тот, кто стартует первым.
+5. **Старт** → `countdown` → `running` → финиш (вручную или от TD) → второй бегун → сравнение → K.O. → победитель.
+6. **Отменить забег участника** (расширение, команда `abort`). Попытка снимается без результата, участник
+   возвращается к старту (`ready` или `first`).
+7. **Отменить забеги пары** (расширение, `cancel_pair`). Оба результата удаляются, пара возвращается
+   в очередь (`queue`).
+8. **Перезапустить забег** (`restart`). Выдаётся новая попытка с новым `runSessionId`.
+
+### Поздние финиши
+
+После `abort`, `restart` или `cancel_pair` старый `runSessionId` запоминается. Если TD потом пришлёт по нему
+финиш, ответ будет `{"accepted": true, "ignored": true}`: результат подтверждён, но в пару не засчитан.
+На повтор уже принятого финиша приходит ответ `{"accepted": true, "duplicate": true}`.
+Финиш принимается только при `distance >= 1000`.
+
+---
+
+## 7. Проверка связи без TD
 
 ```bash
-A=$(curl -s localhost:3001/knockout/api/state | node -pe 'JSON.parse(require("fs").readFileSync(0)).attempt')
-curl -s -X POST localhost:3001/api/run-result -H 'Content-Type: application/json' \
+BASE=http://127.0.0.1:3001/knockout
+curl -s "$BASE/api/td?format=tsv"                        # таблица для сцен
+# во время фазы running отправить финиш активной попытки:
+A=$(curl -s $BASE/api/state | node -pe 'JSON.parse(require("fs").readFileSync(0)).attempt')
+curl -s -X POST http://127.0.0.1:3001/api/run-result -H 'Content-Type: application/json' \
   -d "{\"runSessionId\":\"$A\",\"resultTime\":261.35,\"distance\":1000.2}"
-curl -s 'localhost:3001/knockout/api/td?format=tsv'
 ```
+
+Ожидаемый ответ: `{"runSessionId":"…","accepted":true}`, при повторе — `"duplicate":true`.
+
+---
+
+## 8. Что согласовать перед площадкой
+
+- Включать ли «Старт на дорожку». Если включить, попытка турнира уходит штатным `/treadmill/runSession`,
+  но её нет в `entries` у `GET /api/run/queue`. Нужно проверить, что `PollQueue` в ExtRun не снимает такую сессию.
+- Отмена активной попытки на дорожке. Входной OSC-команды отмены в TD нет, поэтому сейчас `abort` в пульте
+  только перестаёт засчитывать результат этой попытки.
+- Длительность отсчёта (15 или 30 с) и показ победной перебивки.
+
+---
+
+## 9. Настройки бэкенда
+
+| Переменная | По умолчанию | Назначение |
+|---|---|---|
+| `KNOCKOUT_FIELD_SIZE` | `16` | Сколько «Готов» нужно в зачёте (0 — поведение референса с отборочными забегами) |
+| `KNOCKOUT_DATA_PATH` | `data/knockout-session.json` рядом с БД | Файл состояния турнира, переживает перезапуск |
+| `KNOCKOUT_CONSOLE_KEY` | случайный при каждом запуске | Постоянный ключ команд для внешних клиентов |
+| `KNOCKOUT_OSC_NOTIFY` | `1` | `0` отключает `/treadmill/contestChanged` |
+| `KNOCKOUT_OSC_CONTEST_ADDRESS` | `/treadmill/contestChanged` | Адрес OSC-уведомления |
+| `TD_ADAPTER`, `TD_OSC_HOST`, `TD_OSC_PORT`, `TD_CALLBACK_TOKEN` | как в основном проекте | Общие настройки связи с TD |
+
+Файлы: `apps/backend/src/knockout/` (движок, сервис, пульт, макеты экранов),
+`apps/backend/src/routes/knockout.ts` (HTTP), `integration/touchdesigner/knockout/` (модули для TD).
