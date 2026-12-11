@@ -19,6 +19,7 @@ export interface RunResultInput {
 export class KnockoutService {
   state: State;
   picture: Buffer | null = null;
+  pictureAt = 0;
   private listeners: ChangeListener[] = [];
 
   constructor(
@@ -243,4 +244,37 @@ export function contestView(v: View) {
     nextMatch: matchView(nextMatch, false),
     podium,
   };
+}
+
+/** Which reference TD screen matches the console state (TD_INTEGRATION / references 17–22). */
+export function screenFor(v: View): string {
+  const m = v.matches.find((x) => x.id === v.current);
+  const g = m?.g ?? v.roster[0]?.g ?? 'male';
+  if (v.overlay === 'grid') return `grid-${g}`;
+  switch (v.phase) {
+    case 'ready':
+      return 'vs-first';
+    case 'prepare':
+      return v.slot ? 'vs-second' : 'vs-first';
+    case 'countdown':
+      return 'countdown';
+    case 'running':
+      return v.slot ? 'run-second' : 'run-first';
+    case 'finish':
+      return v.slot ? 'finish-second' : 'finish-first';
+    case 'first':
+      return 'vs-second';
+    case 'compare':
+      return 'compare';
+    case 'ko':
+      return 'ko';
+    case 'winner':
+      return 'winner';
+    case 'podium':
+      return `podium-${g}`;
+    case 'end':
+      return 'champions';
+    default:
+      return 'title';
+  }
 }

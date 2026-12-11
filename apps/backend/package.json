@@ -5,7 +5,7 @@
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
-    "build": "tsc && node -e \"require('fs').copyFileSync('src/knockout/console.html','dist/knockout/console.html')\"",
+    "build": "tsc && node -e \"const fs=require('fs');fs.copyFileSync('src/knockout/console.html','dist/knockout/console.html');fs.cpSync('src/knockout/screens','dist/knockout/screens',{recursive:true})\"",
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js",
     "test": "tsx --test src/*.test.ts"

@@ -20,9 +20,23 @@ import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { knockout, contestChangedAddress } from '../knockout/index.js';
 import { KnockoutError } from '../knockout/engine.js';
-import { contestView, tdTable } from '../knockout/service.js';
+import { contestView, screenFor, tdTable } from '../knockout/service.js';
 
 export const KNOCKOUT_BASE = '/knockout';
+const LIVE_FRAME_MS = 10_000;
+const screenCache = new Map<string, Buffer | null>();
+
+/** Reference TD screens (cropped from 1K-Knockout-Web/references 13,14,17–22) shown until TD posts live frames. */
+function loadScreen(name: string): Buffer | null {
+  if (!screenCache.has(name)) {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const file = [path.join(here, '../knockout/screens', `${name}.jpg`), path.join(here, '../../src/knockout/screens', `${name}.jpg`)].find(
+      (f) => existsSync(f)
+    );
+    screenCache.set(name, file ? readFileSync(file) : null);
+  }
+  return screenCache.get(name) ?? null;
+}
 const consoleKey = process.env.KNOCKOUT_CONSOLE_KEY?.trim() || randomBytes(18).toString('base64url');
 
 function loadConsoleHtml(): string {
@@ -154,12 +168,19 @@ export default async function knockoutRoutes(app: FastifyInstance): Promise<void
     const body = request.body;
     if (!Buffer.isBuffer(body) || body.length < 4) return reply.status(400).send({ error: 'Ожидается JPEG.' });
     knockout.picture = body;
+    knockout.pictureAt = Date.now();
     return reply.send({ ok: true, bytes: body.length });
   });
 
   app.get(`${KNOCKOUT_BASE}/preview.jpg`, async (_request, reply) => {
     reply.header('Cache-Control', 'no-store').type('image/jpeg');
-    if (!knockout.picture) return reply.status(503).send(Buffer.alloc(0));
-    return reply.send(knockout.picture);
+    // Live frame from TD while it keeps posting; otherwise the reference TD screen for the current phase.
+    if (knockout.picture && Date.now() - knockout.pictureAt < LIVE_FRAME_MS) {
+      return reply.header('X-Preview', 'live').send(knockout.picture);
+    }
+    const name = screenFor(knockout.read());
+    const img = loadScreen(name);
+    if (!img) return reply.status(503).send(Buffer.alloc(0));
+    return reply.header('X-Preview', `mock:${name}`).send(img);
   });
 }
