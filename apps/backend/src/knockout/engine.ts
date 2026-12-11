@@ -108,8 +108,8 @@ export function fieldProblem(roster: Person[]): string | null {
     const diff = ready - FIELD_SIZE;
     parts.push(
       diff > 0
-        ? `${GENDER_RU[g]}: готовы ${ready}, бежать должны ${FIELD_SIZE}. Уберите ${diff} — поставьте им статус «Резерв» или «Снят».`
-        : `${GENDER_RU[g]}: готовы ${ready}, бежать должны ${FIELD_SIZE}. Добавьте ещё ${-diff} или верните из резерва.`
+        ? `${GENDER_RU[g]}: готовы ${ready}, бежать должны ${FIELD_SIZE}. Уберите ${diff}: отметьте им «Не готов».`
+        : `${GENDER_RU[g]}: готовы ${ready}, бежать должны ${FIELD_SIZE}. Отметьте «Готов» ещё у ${-diff} или добавьте участников.`
     );
   }
   return parts.length ? parts.join(' ') : null;

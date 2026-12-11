@@ -74,7 +74,7 @@ test('reference CSV format; 20 registered women must be cut to exactly 16 before
 test('fewer than 16 ready runners blocks the draw with an "add" hint', () => {
   const svc = new KnockoutService(null);
   act(svc, 'csv', { csv: venueCsv.split('\n').slice(0, 15).join('\n'), division: 'male' });
-  assert.throws(() => act(svc, 'draw', {}), /Добавьте ещё 2/);
+  assert.throws(() => act(svc, 'draw', {}), /Отметьте «Готов» ещё у 2/);
 });
 
 test('any available pair can be called; full pair cycle with TD run-result and duplicates', () => {
