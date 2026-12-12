@@ -250,36 +250,49 @@ export function contestView(v: View) {
   };
 }
 
-/** Which reference TD screen matches the console state (TD_INTEGRATION / references 17–22). */
-export function screenFor(v: View): string {
+/**
+ * Preview screens for the console, best first: the current Figma flow (screens/figma, «1K KNOCKOUT | Новый флоу»),
+ * then the older reference TD crops as a fallback for screens not exported yet.
+ */
+export function screensFor(v: View): string[] {
   const m = v.matches.find((x) => x.id === v.current);
   const g = m?.g ?? v.roster[0]?.g ?? 'male';
-  if (v.overlay === 'grid') return `grid-${g}`;
-  if (v.phase === 'standby') return `grid-${v.board}`;
+  const final = m?.stage === '2';
+  if (v.overlay === 'grid') return [`figma/grid-${g}`, `grid-${g}`];
   switch (v.phase) {
+    case 'standby':
+      if (!v.locked) return ['figma/idle', 'title'];
+      return [`figma/grid-${v.board}`, `grid-${v.board}`];
     case 'ready':
-      return 'vs-first';
+      return ['figma/vs-announce', 'vs-first'];
     case 'prepare':
-      return v.slot ? 'vs-second' : 'vs-first';
+      return v.slot ? ['figma/vs-ready-2', 'vs-second'] : ['figma/vs-ready-1', 'vs-first'];
     case 'countdown':
-      return 'countdown';
+      return ['figma/countdown', 'countdown'];
     case 'running':
-      return v.slot ? 'run-second' : 'run-first';
+      return ['figma/run', v.slot ? 'run-second' : 'run-first'];
     case 'finish':
-      return v.slot ? 'finish-second' : 'finish-first';
+      return v.slot ? ['finish-second'] : ['finish-first'];
     case 'first':
-      return 'vs-second';
+      return ['figma/result-1', 'vs-second'];
     case 'compare':
-      return 'compare';
+      return ['figma/compare', 'compare'];
     case 'ko':
-      return 'ko';
+      return ['figma/ko', 'ko'];
     case 'winner':
-      return 'winner';
+      return final ? [`podium-${g}`] : ['figma/pair-winner', 'winner'];
     case 'podium':
-      return `podium-${g}`;
+      return [`podium-${g}`];
     case 'end':
-      return 'champions';
+      return ['figma/end', 'champions'];
+    case 'queue':
+      return [`figma/grid-${g}`, `grid-${g}`];
     default:
-      return 'title';
+      return ['figma/idle', 'title'];
   }
+}
+
+/** First candidate name (kept for callers/tests that only need the label). */
+export function screenFor(v: View): string {
+  return screensFor(v)[0];
 }

@@ -20,7 +20,7 @@ import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { knockout, contestChangedAddress } from '../knockout/index.js';
 import { KnockoutError } from '../knockout/engine.js';
-import { contestView, screenFor, tdTable } from '../knockout/service.js';
+import { contestView, screensFor, tdTable } from '../knockout/service.js';
 import { getAppVersion } from '../version.js';
 
 export const KNOCKOUT_BASE = '/knockout';
@@ -182,7 +182,7 @@ export default async function knockoutRoutes(app: FastifyInstance): Promise<void
     if (knockout.picture && Date.now() - knockout.pictureAt < LIVE_FRAME_MS) {
       return reply.header('X-Preview', 'live').send(knockout.picture);
     }
-    const name = screenFor(knockout.read());
+    const name = screensFor(knockout.read()).find((n) => loadScreen(n)) ?? 'title';
     const img = loadScreen(name);
     if (!img) return reply.status(503).send(Buffer.alloc(0));
     return reply.header('X-Preview', `mock:${name}`).send(img);
