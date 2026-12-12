@@ -419,3 +419,14 @@ test('move in draft swaps with the neighbour of the same division and stage', ()
     Array.from({ length: 16 }, (_, k) => (k % 2 ? 'female' : 'male'))
   );
 });
+
+test('CSV with an optional phone column; phone kept per runner and absent when empty', () => {
+  const svc = new KnockoutService(null);
+  const csv = ['Фамилия;Имя;Пол;Телефон', 'Иванов;Пётр;М;+7 (900) 123-45-67', 'Петрова;Анна;Ж;', 'Сидоров;Олег;М;нет'].join('\n');
+  const v = act(svc, 'csv', { csv });
+  assert.equal(v.roster[0].phone, '+7 (900) 123-45-67');
+  assert.equal(v.roster[1].phone, undefined);
+  assert.equal(v.roster[2].phone, undefined);
+  const w = act(svc, 'add', { first: 'Мария', last: 'Кузнецова', g: 'female', phone: '8-912-000-11-22' });
+  assert.equal(w.roster.at(-1)!.phone, '8-912-000-11-22');
+});

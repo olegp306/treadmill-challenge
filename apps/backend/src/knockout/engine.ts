@@ -37,6 +37,8 @@ export interface Person {
   last: string;
   g: Gender;
   status: Status;
+  /** Extension: optional contact phone from the CSV («Телефон»), shown to the operator only. */
+  phone?: string;
 }
 
 export interface Match {
@@ -150,7 +152,14 @@ function shuffle<T>(list: T[]): void {
   }
 }
 
-export function person(first: unknown, last: unknown, gender: unknown, status: unknown = 'ready', pid?: string | null): Person {
+export function person(
+  first: unknown,
+  last: unknown,
+  gender: unknown,
+  status: unknown = 'ready',
+  pid?: string | null,
+  phone?: unknown
+): Person {
   const f = String(first ?? '').trim();
   const l = String(last ?? '').trim();
   require(f && l && f.length <= 70 && l.length <= 70, 'Укажите имя и фамилию длиной до 70 символов.');
@@ -158,7 +167,20 @@ export function person(first: unknown, last: unknown, gender: unknown, status: u
     GENDERS.includes(gender as Gender),
     'Проверьте зачёт (М или Ж).'
   );
-  return { id: pid || uid(), first: f, last: l, g: gender as Gender, status: normalizeStatus(status) };
+  const p: Person = { id: pid || uid(), first: f, last: l, g: gender as Gender, status: normalizeStatus(status) };
+  const tel = normalizePhone(phone);
+  if (tel) p.phone = tel;
+  return p;
+}
+
+/** Keeps a readable phone: digits, spaces, +, -, (, ). Empty or digit-less values are dropped. */
+export function normalizePhone(v: unknown): string | null {
+  const t = String(v ?? '')
+    .replace(/[^\d+\-() ]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 30);
+  return /\d{3,}/.test(t.replace(/\D/g, '')) ? t : null;
 }
 
 export function initial(roster: Person[]): State {
@@ -356,6 +378,11 @@ const HEADER_ALIASES: Record<string, string> = {
   id: 'participantId',
   status: 'status',
   'статус': 'status',
+  phone: 'phone',
+  tel: 'phone',
+  'телефон': 'phone',
+  'тел': 'phone',
+  'тел.': 'phone',
 };
 
 function normalizeGender(v: string | undefined): Gender | null {
@@ -380,7 +407,7 @@ export function parseRoster(csvText: string, defaultDivision?: string | null): P
   const fallback = normalizeGender(defaultDivision ?? undefined);
   require(
     header.includes('firstName') && header.includes('lastName') && (header.includes('division') || fallback),
-    'Нужны колонки Фамилия;Имя;Пол (М или Ж). Также принимается формат firstName,lastName,division.'
+    'Нужны колонки Фамилия;Имя;Пол (М или Ж), по желанию Телефон. Также принимается формат firstName,lastName,division.'
   );
   const entries = rows.slice(1).map((cells) => {
     const r: Record<string, string> = {};
@@ -390,7 +417,8 @@ export function parseRoster(csvText: string, defaultDivision?: string | null): P
       r.lastName,
       normalizeGender(r.division) ?? fallback,
       r.status || 'ready',
-      r.participantId || null
+      r.participantId || null,
+      r.phone
     );
   });
   require(entries.length && new Set(entries.map((p) => p.id)).size === entries.length, 'Пустой CSV или повтор participantId.');
@@ -433,7 +461,7 @@ export function action(s: State, cmd: string, d: ActionData): void {
     Object.assign(s, initial(roster), settings, keep, { rev: revision, accepted: {}, overlay: null });
   } else if (['add', 'csv', 'status', 'sub_roster'].includes(cmd)) {
     require(!s.locked, 'Список уже зафиксирован.');
-    if (cmd === 'add') roster.push(person(d.first, d.last, d.g, d.status ?? 'ready'));
+    if (cmd === 'add') roster.push(person(d.first, d.last, d.g, d.status ?? 'ready', null, d.phone));
     else if (cmd === 'csv') {
       const entries = parseRoster(String(d.csv ?? ''), d.division as string | undefined);
       roster.splice(0, roster.length, ...entries);
