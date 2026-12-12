@@ -46,9 +46,10 @@ if(['ready','prepare'].includes(ph)){let k=ph==='prepare'?i:0;if(ph==='ready')ac
 if(ph==='queue'&&!s.current)actions.push(btn('unlock','Вернуть сетку в черновик'));
 if(ph==='countdown')html+=card('<h2>До старта <span id="seconds"></span> с</h2>После отсчёта появится графика бегуна.');
 if(ph==='running')actions.push(btn('finish','Ввести время финиша','main'));
-if(ph==='finish')actions.push(btn('result','Завершить забег участника '+(i+1),'main'));
-if(ph==='compare'){let tie=m.times[0]!=null&&m.times[0]===m.times[1];if(tie)html+=card('Одинаковое время. Назначьте перебежку.');else actions.push(btn('winner',m.dns.every(Boolean)?'Закрыть пару':'Показать победителя','main'))}
-if(ph==='compare'&&((!m.dns[0]&&!m.dns[1]&&m.times[0]!==m.times[1])||m.dns[0]!==m.dns[1]))actions.push(btn('ko','Показать K.O.'));
+if(ph==='finish'&&i===0)actions.push(btn('result','Завершить забег участника 1','main'));
+if(ph==='finish'&&i===1)actions.push(btn('showwinner','Показать победителя','main'));
+if(ph==='compare'){let tie=m.times[0]!=null&&m.times[0]===m.times[1];if(tie)html+=card('Одинаковое время. Назначьте перебежку.');else if(s.autoWinner)html+=card('На экране сравнение результатов, затем автоматически — победитель пары.');else actions.push(btn('winner',m.dns.every(Boolean)?'Закрыть пару':'Показать победителя','main'))}
+if(ph==='compare'&&!s.autoWinner&&((!m.dns[0]&&!m.dns[1]&&m.times[0]!==m.times[1])||m.dns[0]!==m.dns[1]))actions.push(btn('ko','Показать K.O.'));
 if(ph==='ko')actions.push(btn('winner','Показать победителя','main'));
 if((ph==='ready'||(ph==='prepare'&&i===0))&&m.times.every(x=>x==null)&&!m.dns.some(Boolean))actions.push(btn('swapcur','Поменять очерёдность'));
 if(['prepare','countdown','running','finish'].includes(ph))actions.push(btn('abort','Отменить забег участника','danger'));
@@ -92,6 +93,7 @@ if(a==='reset_bracket'){
         return act('reset_bracket',{rev:revision})
     })
 }
+if(a==='showwinner'){await act('result',{auto:true});return}
 if(a==='swapcur'){await act('swap',{id:s.current});return}
 if(a==='abort'){let m=getmatch(s.current);return confirmOp('Отменить забег участника?',name(m.people[s.slot])+': текущая попытка будет отменена без результата, участник вернётся к допуску на старт. Поздний финиш этой попытки от дорожки не засчитается.','abort')}
 if(a==='cancel_pair'){let m=getmatch(s.current);return confirmOp('Отменить забеги пары?','Пара '+m.n+' ('+m.people.map(name).join(' × ')+') вернётся в очередь, результаты обоих участников будут удалены.','cancel_pair')}

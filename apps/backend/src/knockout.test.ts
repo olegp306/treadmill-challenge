@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as engine from './knockout/engine.js';
-import { KnockoutService, contestView, tdTable } from './knockout/service.js';
+import { KnockoutService, contestView, orderView, tdTable } from './knockout/service.js';
 
 const venueCsv = [
   'Фамилия;Имя',
@@ -473,4 +473,61 @@ test('TD AbortRun (pass_time 9999 or short distance) is a technical outcome: 200
   act(svc, 'start');
   v = expireCountdown(svc);
   assert.deepEqual(svc.runResult({ runSessionId: v.attempt, resultTime: 250, distance: 999 }), { accepted: true, aborted: true });
+});
+
+test('public running order: current stage pairs in М/Ж queue order, names only, statuses', () => {
+  const svc = new KnockoutService(null);
+  const rows = ['Фамилия;Имя;Пол;Телефон'];
+  for (let i = 1; i <= 16; i++) rows.push(`М${i};И;М;+7 900 000-00-0${i % 10}`, `Ж${i};И;Ж;`);
+  act(svc, 'csv', { csv: rows.join('\n') });
+  act(svc, 'draw', { countdown: 5 });
+  assert.equal(orderView(svc.read()).pairs.length, 0, 'hidden until the bracket is locked');
+  act(svc, 'lock');
+  let o = orderView(svc.read());
+  assert.equal(o.stageLabel, '1/8 финала');
+  assert.equal(o.pairs.length, 16);
+  assert.deepEqual(o.pairs.slice(0, 4).map((p) => p.gender), ['male', 'female', 'male', 'female']);
+  assert.equal(o.pairs[0].status, 'next');
+  assert.ok(!JSON.stringify(o).includes('+7'), 'no phones in the public order');
+  act(svc, 'call');
+  runPair(svc, 250, 260);
+  o = orderView(svc.read());
+  assert.equal(o.pairs[0].status, 'done');
+  assert.equal(o.pairs[0].winnerIndex, 0);
+  assert.equal(o.pairs[1].status, 'next');
+});
+
+test('«Показать победителя» after the 2nd runner: compare for COMPARE_SECONDS, then winner automatically; tie waits', () => {
+  const svc = new KnockoutService(null);
+  act(svc, 'csv', { csv: venueCsv, division: 'male' });
+  act(svc, 'draw', { countdown: 5 });
+  act(svc, 'lock');
+  act(svc, 'call');
+  for (const [k, sec] of [[0, 250], [1, 260]] as const) {
+    act(svc, 'start');
+    const v = expireCountdown(svc);
+    svc.runResult({ runSessionId: v.attempt, resultTime: sec, distance: 1000 });
+    if (k === 0) act(svc, 'result');
+  }
+  let v = act(svc, 'result', { auto: true });
+  assert.equal(v.phase, 'compare');
+  assert.equal(svc.read().phase, 'compare');
+  svc.state.since -= engine.COMPARE_SECONDS;
+  v = svc.read();
+  assert.equal(v.phase, 'winner');
+  assert.equal(v.autoWinner, false);
+  // tie: stays on compare for the operator
+  act(svc, 'close_pair');
+  act(svc, 'call');
+  for (const k of [0, 1]) {
+    act(svc, 'start');
+    const w = expireCountdown(svc);
+    svc.runResult({ runSessionId: w.attempt, resultTime: 255, distance: 1000 });
+    if (k === 0) act(svc, 'result');
+  }
+  act(svc, 'result', { auto: true });
+  svc.state.since -= engine.COMPARE_SECONDS;
+  v = svc.read();
+  assert.equal(v.phase, 'compare');
+  assert.equal(v.autoWinner, false);
 });
