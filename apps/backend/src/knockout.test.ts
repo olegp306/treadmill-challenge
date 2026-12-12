@@ -48,7 +48,7 @@ test('venue CSV "Фамилия;Имя" + male division → 16 runners, 8 pairs 
   assert.equal(d.matches.filter((m) => m.stage === 'pre').length, 0);
   assert.deepEqual(
     d.matches.map((m) => m.stage),
-    ['16', '16', '16', '16', '16', '16', '16', '16', '8', '8', '8', '8', '4', '4', 'bronze', '2']
+    ['16', '16', '16', '16', '16', '16', '16', '16', '8', '8', '8', '8', '4', '4', '2']
   );
   const everyone = new Set(r16.flatMap((m) => m.people));
   assert.equal(everyone.size, 16);
@@ -96,7 +96,6 @@ test('any available pair can be called; full pair cycle with TD run-result and d
   v = expireCountdown(svc);
   assert.equal(v.phase, 'running');
   assert.ok(svc.ownsRunSession(attempt));
-  assert.throws(() => svc.runResult({ runSessionId: attempt, resultTime: 250, distance: 999 }), /Дистанция/);
   assert.deepEqual(svc.runResult({ runSessionId: attempt, resultTime: 261.35, distance: 1000.2 }), { accepted: true });
   assert.deepEqual(svc.runResult({ runSessionId: attempt, resultTime: 261.35, distance: 1000.2 }), {
     accepted: true,
@@ -179,10 +178,11 @@ test('whole 16-runner tournament reaches podium and end; state persists and rest
     runPair(svc, 200 + guard, 300);
   }
   let v = svc.read();
-  assert.equal(v.matches.filter((m) => m.done).length, 16);
+  assert.equal(v.matches.filter((m) => m.done).length, 15);
+  assert.equal(v.matches.filter((m) => m.stage === 'bronze').length, 0);
   v = act(svc, 'podium');
   const contest = contestView(v);
-  assert.equal(contest.podium.length, 3);
+  assert.equal(contest.podium.length, 2);
   v = act(svc, 'end');
   assert.equal(v.phase, 'end');
 
@@ -332,4 +332,145 @@ test('legacy statuses collapse to Готов / Не готов, including restor
   assert.equal(restored.read().roster[0].status, 'out');
   act(restored, 'status', { id: restored.state.roster[1].id, status: 'ready' });
   assert.equal(restored.read().roster[1].status, 'ready');
+});
+
+test('meeting flow: Idle between runners, «Приготовить участника 2» from Idle, «Завершить забег пары» → Idle → next pair', () => {
+  const svc = new KnockoutService(null);
+  act(svc, 'csv', { csv: venueCsv, division: 'male' });
+  act(svc, 'draw', { bronze: true, countdown: 15 });
+  act(svc, 'lock');
+  act(svc, 'call');
+  act(svc, 'prepare');
+  assert.equal(svc.state.phase, 'prepare');
+  act(svc, 'start');
+  let v = expireCountdown(svc);
+  svc.runResult({ runSessionId: v.attempt, resultTime: 250, distance: 1000 });
+  act(svc, 'result');
+  assert.equal(svc.state.phase, 'first');
+  act(svc, 'standby');
+  assert.equal(svc.state.phase, 'standby');
+  act(svc, 'prepare');
+  assert.equal(svc.state.phase, 'prepare');
+  assert.equal(svc.state.slot, 1);
+  assert.equal(svc.state.previous, null);
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  svc.runResult({ runSessionId: v.attempt, resultTime: 260, distance: 1000 });
+  act(svc, 'result');
+  assert.equal(svc.state.phase, 'compare');
+  act(svc, 'winner');
+  const first = svc.state.current;
+  act(svc, 'close_pair');
+  assert.equal(svc.state.phase, 'standby');
+  assert.throws(() => act(svc, 'prepare'));
+  act(svc, 'call');
+  assert.equal(svc.state.phase, 'ready');
+  assert.notEqual(svc.state.current, first);
+  assert.equal(svc.state.previous, null);
+});
+
+test('meeting 12.12: one alternating М/Ж queue per stage; board flips in standby and by «Сменить М/Ж»', () => {
+  const svc = new KnockoutService(null);
+  const rows = ['Фамилия;Имя;Пол'];
+  for (let i = 1; i <= 16; i++) rows.push(`М${i};И;М`, `Ж${i};И;Ж`);
+  act(svc, 'csv', { csv: rows.join('\n') });
+  const d = act(svc, 'draw', { bronze: true, countdown: 15 });
+  const r16 = d.matches.filter((m) => m.stage === '16');
+  assert.equal(r16.length, 16);
+  assert.deepEqual(
+    r16.map((m) => m.g),
+    Array.from({ length: 16 }, (_, k) => (k % 2 ? 'female' : 'male'))
+  );
+  let v = act(svc, 'lock');
+  assert.equal(v.matches.filter((m) => m.available).length, 16);
+  // moving a pair keeps the alternation: it swaps with the next pair of the same division
+  // (only in draft, so check move on a fresh draw)
+  act(svc, 'call');
+  assert.equal(svc.read().matches.find((m) => m.id === svc.state.current)!.g, 'male');
+  assert.equal(svc.read().board, 'male');
+  runPair(svc, 250, 260);
+  act(svc, 'close_pair');
+  v = act(svc, 'call');
+  assert.equal(v.matches.find((m) => m.id === v.current)!.g, 'female');
+  assert.equal(v.board, 'female');
+  act(svc, 'standby');
+  assert.equal(svc.read().board, 'female', 'idle between runners keeps the pair division');
+  svc.state.since -= engine.BOARD_SECONDS * 3;
+  assert.equal(svc.read().board, 'female');
+  act(svc, 'resume');
+  runPair(svc, 250, 260);
+  act(svc, 'close_pair');
+  const b0 = svc.read().board;
+  svc.state.since -= engine.BOARD_SECONDS;
+  assert.notEqual(svc.read().board, b0);
+  const b1 = svc.read().board;
+  act(svc, 'board');
+  assert.equal(svc.read().board, b0);
+  assert.notEqual(b0, b1);
+});
+
+test('move in draft swaps with the neighbour of the same division and stage', () => {
+  const svc = new KnockoutService(null);
+  const rows = ['Фамилия;Имя;Пол'];
+  for (let i = 1; i <= 16; i++) rows.push(`М${i};И;М`, `Ж${i};И;Ж`);
+  act(svc, 'csv', { csv: rows.join('\n') });
+  const d = act(svc, 'draw', { bronze: true, countdown: 15 });
+  const [m1, , m2] = d.matches;
+  act(svc, 'move', { id: m1.id, delta: 1 });
+  const ids = svc.state.matches.map((m) => m.id);
+  assert.equal(ids[0], m2.id);
+  assert.equal(ids[2], m1.id);
+  assert.deepEqual(
+    svc.state.matches.slice(0, 16).map((m) => m.g),
+    Array.from({ length: 16 }, (_, k) => (k % 2 ? 'female' : 'male'))
+  );
+});
+
+test('CSV with an optional phone column; phone kept per runner and absent when empty', () => {
+  const svc = new KnockoutService(null);
+  const csv = ['Фамилия;Имя;Пол;Телефон', 'Иванов;Пётр;М;+7 (900) 123-45-67', 'Петрова;Анна;Ж;', 'Сидоров;Олег;М;нет'].join('\n');
+  const v = act(svc, 'csv', { csv });
+  assert.equal(v.roster[0].phone, '+7 (900) 123-45-67');
+  assert.equal(v.roster[1].phone, undefined);
+  assert.equal(v.roster[2].phone, undefined);
+  const w = act(svc, 'add', { first: 'Мария', last: 'Кузнецова', g: 'female', phone: '8-912-000-11-22' });
+  assert.equal(w.roster.at(-1)!.phone, '8-912-000-11-22');
+});
+
+test('a command sent from the countdown screen survives the automatic countdown → running step', () => {
+  const svc = new KnockoutService(null);
+  act(svc, 'csv', { csv: venueCsv, division: 'male' });
+  act(svc, 'draw', { bronze: true, countdown: 15 });
+  act(svc, 'lock');
+  act(svc, 'call');
+  const v = act(svc, 'start');
+  const staleRev = v.rev;
+  svc.state.since -= svc.state.countdown + 1;
+  assert.equal(svc.read().phase, 'running');
+  const after = svc.dispatch({ cmd: 'abort', rev: staleRev });
+  assert.equal(after.phase, 'ready');
+  // older revisions are still rejected
+  assert.throws(() => svc.dispatch({ cmd: 'call', rev: staleRev - 1 }));
+});
+
+test('TD AbortRun (pass_time 9999 or short distance) is a technical outcome: 200, attempt cancelled, back to start', () => {
+  const svc = new KnockoutService(null);
+  act(svc, 'csv', { csv: venueCsv, division: 'male' });
+  const d = act(svc, 'draw', { countdown: 5 });
+  assert.equal(d.countdown, 5);
+  assert.equal(d.bronze, false);
+  act(svc, 'lock');
+  act(svc, 'call');
+  act(svc, 'start');
+  let v = expireCountdown(svc);
+  const attempt = v.attempt!;
+  assert.deepEqual(svc.runResult({ runSessionId: attempt, resultTime: 9999, distance: 640 }), { accepted: true, aborted: true });
+  v = svc.read();
+  assert.equal(v.phase, 'ready');
+  assert.equal(v.attempt, null);
+  // the same abort repeated, or a late finish of it, is acknowledged and ignored
+  assert.deepEqual(svc.runResult({ runSessionId: attempt, resultTime: 9999, distance: 640 }), { accepted: true, ignored: true });
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  assert.deepEqual(svc.runResult({ runSessionId: v.attempt, resultTime: 250, distance: 999 }), { accepted: true, aborted: true });
 });

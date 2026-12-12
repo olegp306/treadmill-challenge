@@ -53,7 +53,7 @@ knockout.onChange((v, previous) => {
           participantId: p.id,
           firstName: p.first,
           lastName: p.last,
-          phone: '',
+          phone: p.phone ?? '',
           runTypeId: runType.id,
           runTypeName: runType.name,
           runTypeKey: runType.key,

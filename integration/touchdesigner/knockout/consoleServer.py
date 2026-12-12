@@ -64,11 +64,12 @@ class RemoteConsole:
     def tick(self):
         with self._lock:
             fresh = self._fresh
-        if fresh is None or fresh.get('rev') == self._rev:
+        # 'board' (М/Ж) flips by time in standby without a new rev, so it is part of the key.
+        if fresh is None or (fresh.get('rev'), fresh.get('board')) == self._rev:
             return
         with self._lock:
             self._state = fresh
-        self._rev = fresh.get('rev')
+        self._rev = (fresh.get('rev'), fresh.get('board'))
         for path in COOK_TARGETS:
             target = op(path)  # noqa: F821 (TD global)
             if target is not None:

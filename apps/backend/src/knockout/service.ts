@@ -56,6 +56,7 @@ export class KnockoutService {
 
   private commit(next: State): View {
     const previous = this.state;
+    this.autoAdvancedFrom = null;
     next.rev += 1;
     this.save(next);
     this.state = next;
@@ -73,15 +74,26 @@ export class KnockoutService {
   read(): View {
     if (this.state.phase === 'countdown') {
       const next = structuredClone(this.state);
-      if (engine.advance(next)) return this.commit(next);
+      if (engine.advance(next)) {
+        const from = this.state.rev;
+        const v = this.commit(next);
+        this.autoAdvancedFrom = from;
+        return v;
+      }
     }
     return engine.view(this.state);
   }
 
+  /** Revision right before the automatic countdown → running step (the only change made without the operator). */
+  private autoAdvancedFrom: number | null = null;
+
   dispatch(body: Record<string, unknown>): View {
     this.read();
+    // A console that has not polled yet still shows the countdown: its rev is one behind only because of the
+    // automatic countdown → running step. Commands from that screen stay valid (abort / restart / cancel pair).
+    const justAdvanced = this.autoAdvancedFrom !== null && body.rev === this.autoAdvancedFrom && this.state.rev === this.autoAdvancedFrom + 1;
     engine.require(
-      body.rev === this.state.rev,
+      body.rev === this.state.rev || justAdvanced,
       'Состояние изменилось. Повторите действие на обновлённом экране.'
     );
     const next = structuredClone(this.state);
@@ -96,14 +108,21 @@ export class KnockoutService {
   }
 
   /** POST /api/run-result semantics from the reference handler. */
-  runResult(data: RunResultInput): { accepted: true; duplicate?: true; ignored?: true } {
+  runResult(data: RunResultInput): { accepted: true; duplicate?: true; ignored?: true; aborted?: true } {
     const s = this.read();
     const rid = data.runSessionId;
     engine.require(typeof rid === 'string' && rid, 'Нет runSessionId.');
     if (s.accepted?.[rid]) return { accepted: true, duplicate: true };
     // Late finish of an attempt the operator cancelled: confirm to TD, do not count (TD_INTEGRATION.md §4.5).
     if (s.cancelled?.[rid]) return { accepted: true, ignored: true };
-    engine.require(Number(data.distance ?? 0) >= 1000, 'Дистанция меньше 1000 м.');
+    // TD_INTEGRATION.md §6: AbortRun may send pass_time 9999 and the real (short) distance. That is a technical
+    // outcome, not an error: the attempt is cancelled and the runner goes back to the start gate.
+    const technical = Number(data.resultTime) >= 9999 || Number(data.distance ?? 0) < 1000;
+    if (technical) {
+      engine.require(rid === s.attempt && ['countdown', 'running'].includes(s.phase), 'Попытка уже сменилась.');
+      this.dispatch({ cmd: 'abort', rev: s.rev });
+      return { accepted: true, aborted: true };
+    }
     this.dispatch({ cmd: 'finish', rev: s.rev, attempt: rid, seconds: data.resultTime });
     return { accepted: true };
   }
@@ -244,39 +263,57 @@ export function contestView(v: View) {
     since: v.since,
     currentMatch: matchView(current, true),
     nextMatch: matchView(nextMatch, false),
+    board: v.board,
+    boardInterval: v.boardInterval,
     podium,
   };
 }
 
-/** Which reference TD screen matches the console state (TD_INTEGRATION / references 17–22). */
-export function screenFor(v: View): string {
+/**
+ * Preview screens for the console, best first: the current Figma flow (screens/figma, «1K KNOCKOUT | Новый флоу»),
+ * then the older reference TD crops as a fallback for screens not exported yet.
+ */
+export function screensFor(v: View): string[] {
   const m = v.matches.find((x) => x.id === v.current);
   const g = m?.g ?? v.roster[0]?.g ?? 'male';
-  if (v.overlay === 'grid') return `grid-${g}`;
+  const final = m?.stage === '2';
+  if (v.overlay === 'grid') return [`figma/grid-${g}`, `grid-${g}`];
   switch (v.phase) {
+    case 'standby':
+      if (!v.locked) return ['figma/idle', 'title'];
+      // Between runners: the pair's bracket with the first runner's time in its cell (Figma B2).
+      if (m && v.previous === 'first') return ['figma/idle-grid-result', `figma/grid-${v.board}`, `grid-${v.board}`];
+      return [`figma/grid-${v.board}`, `grid-${v.board}`];
     case 'ready':
-      return 'vs-first';
+      return ['figma/vs-announce', 'vs-first'];
     case 'prepare':
-      return v.slot ? 'vs-second' : 'vs-first';
+      return v.slot ? ['figma/vs-ready-2', 'vs-second'] : ['figma/vs-ready-1', 'vs-first'];
     case 'countdown':
-      return 'countdown';
+      return ['figma/countdown', 'countdown'];
     case 'running':
-      return v.slot ? 'run-second' : 'run-first';
+      return ['figma/run', v.slot ? 'run-second' : 'run-first'];
     case 'finish':
-      return v.slot ? 'finish-second' : 'finish-first';
+      return v.slot ? ['finish-second'] : ['finish-first'];
     case 'first':
-      return 'vs-second';
+      return ['figma/result-1', 'vs-second'];
     case 'compare':
-      return 'compare';
+      return ['figma/compare', 'compare'];
     case 'ko':
-      return 'ko';
+      return ['figma/ko', 'ko'];
     case 'winner':
-      return 'winner';
+      return final ? [`podium-${g}`] : ['figma/pair-winner', 'winner'];
     case 'podium':
-      return `podium-${g}`;
+      return [`podium-${g}`];
     case 'end':
-      return 'champions';
+      return ['figma/end', 'champions'];
+    case 'queue':
+      return [`figma/grid-${g}`, `grid-${g}`];
     default:
-      return 'title';
+      return ['figma/idle', 'title'];
   }
+}
+
+/** First candidate name (kept for callers/tests that only need the label). */
+export function screenFor(v: View): string {
+  return screensFor(v)[0];
 }

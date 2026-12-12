@@ -37,6 +37,8 @@ export interface Person {
   last: string;
   g: Gender;
   status: Status;
+  /** Extension: optional contact phone from the CSV («Телефон»), shown to the operator only. */
+  phone?: string;
 }
 
 export interface Match {
@@ -65,6 +67,8 @@ export interface State {
   previous: Phase | null;
   countdown: number;
   bronze: boolean;
+  /** Extension: operator «Сменить М/Ж» presses (parity flips the shown division). */
+  boardFlip?: number;
   overlay?: 'grid' | null;
   accepted?: Record<string, string>;
   /** Extension: attempts cancelled by the operator (abort / restart / cancel_pair). Late TD finishes are acknowledged and ignored. */
@@ -87,6 +91,9 @@ export interface View extends Omit<State, 'matches'> {
   /** Extension: required runners per division and the operator hint when the roster does not match. */
   fieldSize: number;
   fieldProblem: string | null;
+  /** Extension: which division's bracket/leaderboard TD shows now. In standby it alternates every `boardInterval` s. */
+  board: Gender;
+  boardInterval: number;
 }
 
 export const ROUND: Record<string, string> = { '16': '1/8 финала', '8': '1/4 финала', '4': 'Полуфинал', '2': 'Финал' };
@@ -134,6 +141,10 @@ export function uid(): string {
 }
 
 const now = (): number => Date.now() / 1000;
+export const BRONZE = process.env.KNOCKOUT_BRONZE === '1';
+export const BOARD_SECONDS = Math.max(0, Number(process.env.KNOCKOUT_BOARD_SECONDS ?? 10) || 0);
+/** Queue / board order: men first, then women (meeting 11.12). */
+const QUEUE_GENDERS: Gender[] = ['male', 'female'];
 
 function shuffle<T>(list: T[]): void {
   for (let i = list.length - 1; i > 0; i--) {
@@ -142,7 +153,14 @@ function shuffle<T>(list: T[]): void {
   }
 }
 
-export function person(first: unknown, last: unknown, gender: unknown, status: unknown = 'ready', pid?: string | null): Person {
+export function person(
+  first: unknown,
+  last: unknown,
+  gender: unknown,
+  status: unknown = 'ready',
+  pid?: string | null,
+  phone?: unknown
+): Person {
   const f = String(first ?? '').trim();
   const l = String(last ?? '').trim();
   require(f && l && f.length <= 70 && l.length <= 70, 'Укажите имя и фамилию длиной до 70 символов.');
@@ -150,7 +168,20 @@ export function person(first: unknown, last: unknown, gender: unknown, status: u
     GENDERS.includes(gender as Gender),
     'Проверьте зачёт (М или Ж).'
   );
-  return { id: pid || uid(), first: f, last: l, g: gender as Gender, status: normalizeStatus(status) };
+  const p: Person = { id: pid || uid(), first: f, last: l, g: gender as Gender, status: normalizeStatus(status) };
+  const tel = normalizePhone(phone);
+  if (tel) p.phone = tel;
+  return p;
+}
+
+/** Keeps a readable phone: digits, spaces, +, -, (, ). Empty or digit-less values are dropped. */
+export function normalizePhone(v: unknown): string | null {
+  const t = String(v ?? '')
+    .replace(/[^\d+\-() ]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 30);
+  return /\d{3,}/.test(t.replace(/\D/g, '')) ? t : null;
 }
 
 export function initial(roster: Person[]): State {
@@ -166,8 +197,8 @@ export function initial(roster: Person[]): State {
     attempt: null,
     since: now(),
     previous: null,
-    countdown: 15,
-    bronze: true,
+    countdown: 5,
+    bronze: false,
   };
 }
 
@@ -237,9 +268,10 @@ export function draw(s: State): void {
   require(s.matches.length, 'Добавьте участников.');
   s.matches.sort(
     (a, b) =>
+      // Meeting 11.12: within a stage the queue alternates men / women (М1, Ж1, М2, Ж2 …).
       STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) ||
-      GENDERS.indexOf(a.g) - GENDERS.indexOf(b.g) ||
-      a.n - b.n
+      a.n - b.n ||
+      QUEUE_GENDERS.indexOf(a.g) - QUEUE_GENDERS.indexOf(b.g)
   );
   flow(s, 'draft');
 }
@@ -271,7 +303,8 @@ export function group(s: State): Match[] {
   const unfinished = s.matches.filter((m) => !m.done);
   if (!unfinished.length) return [];
   const first = unfinished[0];
-  return unfinished.filter((m) => m.stage === first.stage && m.g === first.g && resolved(s, m));
+  // Both divisions share one alternating queue per stage.
+  return unfinished.filter((m) => m.stage === first.stage && resolved(s, m));
 }
 
 export function infer(s: State, m: Match): [boolean, string | null] {
@@ -346,6 +379,11 @@ const HEADER_ALIASES: Record<string, string> = {
   id: 'participantId',
   status: 'status',
   'статус': 'status',
+  phone: 'phone',
+  tel: 'phone',
+  'телефон': 'phone',
+  'тел': 'phone',
+  'тел.': 'phone',
 };
 
 function normalizeGender(v: string | undefined): Gender | null {
@@ -370,7 +408,7 @@ export function parseRoster(csvText: string, defaultDivision?: string | null): P
   const fallback = normalizeGender(defaultDivision ?? undefined);
   require(
     header.includes('firstName') && header.includes('lastName') && (header.includes('division') || fallback),
-    'Нужны колонки Фамилия;Имя;Пол (М или Ж). Также принимается формат firstName,lastName,division.'
+    'Нужны колонки Фамилия;Имя;Пол (М или Ж), по желанию Телефон. Также принимается формат firstName,lastName,division.'
   );
   const entries = rows.slice(1).map((cells) => {
     const r: Record<string, string> = {};
@@ -380,7 +418,8 @@ export function parseRoster(csvText: string, defaultDivision?: string | null): P
       r.lastName,
       normalizeGender(r.division) ?? fallback,
       r.status || 'ready',
-      r.participantId || null
+      r.participantId || null,
+      r.phone
     );
   });
   require(entries.length && new Set(entries.map((p) => p.id)).size === entries.length, 'Пустой CSV или повтор participantId.');
@@ -419,11 +458,11 @@ export function action(s: State, cmd: string, d: ActionData): void {
     else require(s.matches.length, 'Сетка уже пуста.');
     const revision = s.rev;
     const keep = { treadmill: s.treadmill, tournamentId: s.tournamentId };
-    const settings = cmd === 'reset_bracket' ? { bronze: s.bronze, countdown: s.countdown } : {};
+    const settings = cmd === 'reset_bracket' ? { countdown: s.countdown } : {};
     Object.assign(s, initial(roster), settings, keep, { rev: revision, accepted: {}, overlay: null });
   } else if (['add', 'csv', 'status', 'sub_roster'].includes(cmd)) {
     require(!s.locked, 'Список уже зафиксирован.');
-    if (cmd === 'add') roster.push(person(d.first, d.last, d.g, d.status ?? 'ready'));
+    if (cmd === 'add') roster.push(person(d.first, d.last, d.g, d.status ?? 'ready', null, d.phone));
     else if (cmd === 'csv') {
       const entries = parseRoster(String(d.csv ?? ''), d.division as string | undefined);
       roster.splice(0, roster.length, ...entries);
@@ -441,9 +480,10 @@ export function action(s: State, cmd: string, d: ActionData): void {
     s.direct = {};
     flow(s, 'registration');
   } else if (cmd === 'draw') {
-    s.bronze = Boolean(d.bronze ?? s.bronze ?? true);
+    // Meeting 12.12: no race for 3rd place. Kept only behind KNOCKOUT_BRONZE=1 for the reference behaviour.
+    s.bronze = BRONZE;
     s.countdown = Number(d.countdown ?? s.countdown);
-    require(s.countdown === 15 || s.countdown === 30, 'Допустимый отсчёт 15 или 30 с.');
+    require([5, 15, 30].includes(s.countdown), 'Допустимый отсчёт 5, 15 или 30 с.');
     draw(s);
   } else if (cmd === 'swap' && ph !== 'draft') {
     // Extension: choose who runs first in the called pair, before anybody started.
@@ -464,11 +504,15 @@ export function action(s: State, cmd: string, d: ActionData): void {
     require(t, 'Пара не найдена.');
     if (cmd === 'swap') t.refs.reverse();
     else if (cmd === 'move') {
+      // Moves within the same division and stage; the M/Ж alternation stays intact.
       const j = s.matches.indexOf(t);
-      const k = j + Number(d.delta);
-      require(Math.abs(j - k) === 1 && k >= 0 && k < s.matches.length, 'Край очереди.');
+      const step = Number(d.delta);
+      require(step === 1 || step === -1, 'Край очереди.');
+      let k = j + step;
+      while (k >= 0 && k < s.matches.length && s.matches[k].g !== t.g) k += step;
+      require(k >= 0 && k < s.matches.length, 'Край очереди.');
       const peer = s.matches[k];
-      require(t.g === peer.g && t.stage === peer.stage, 'Край очереди стадии.');
+      require(t.stage === peer.stage, 'Край очереди стадии.');
       s.matches[j] = peer;
       s.matches[k] = t;
     } else {
@@ -486,7 +530,10 @@ export function action(s: State, cmd: string, d: ActionData): void {
     s.locked = true;
     flow(s, 'queue');
   } else if (cmd === 'call') {
-    require(['winner', 'queue', 'podium'].includes(ph), 'Сначала завершите текущую пару.');
+    // Extension: a pair may also be called straight from Idle that followed a finished pair.
+    const fromIdle = ph === 'standby' && ['winner', 'queue', 'podium'].includes(s.previous ?? '');
+    require(['winner', 'queue', 'podium'].includes(ph) || fromIdle, 'Сначала завершите текущую пару.');
+    if (fromIdle) s.previous = null;
     const choices = group(s);
     const t = d.id ? choices.find((x) => x.id === d.id) : choices[0];
     require(t, 'Выберите доступную пару текущей стадии.');
@@ -500,8 +547,11 @@ export function action(s: State, cmd: string, d: ActionData): void {
       flow(s, 'compare');
     }
   } else if (cmd === 'prepare') {
-    require(ph === 'ready' || ph === 'first', 'Подготовка сейчас недоступна.');
-    s.slot = Number(ph === 'first');
+    // Extension: «Приготовить участника» also works from Idle entered between runners.
+    const back = ph === 'standby' && (s.previous === 'ready' || s.previous === 'first') ? s.previous : null;
+    require(ph === 'ready' || ph === 'first' || back, 'Подготовка сейчас недоступна.');
+    s.slot = Number((back ?? ph) === 'first');
+    s.previous = null;
     flow(s, 'prepare');
   } else if (cmd === 'start') {
     require(['ready', 'first', 'prepare'].includes(ph), 'Старт сейчас недоступен.');
@@ -584,6 +634,14 @@ export function action(s: State, cmd: string, d: ActionData): void {
     require(['queue', 'ready', 'first', 'winner', 'podium', 'end'].includes(ph), 'Дождитесь окончания забега.');
     s.previous = ph;
     flow(s, 'standby');
+  } else if (cmd === 'board') {
+    // Extension: «Сменить М/Ж» — flip the division shown on the bracket/leaderboard.
+    s.boardFlip = (s.boardFlip ?? 0) + 1;
+  } else if (cmd === 'close_pair') {
+    // Extension: «Завершить забег пары» → Idle; the next pair is called from there.
+    require(ph === 'winner', 'Сначала покажите победителя.');
+    s.previous = 'winner';
+    flow(s, 'standby');
   } else if (cmd === 'resume') {
     require(ph === 'standby', 'Эфир уже активен.');
     flow(s, s.previous ?? 'queue');
@@ -618,6 +676,15 @@ export function view(s: State): View {
     vm.available = available.has(vm.id);
   }
   const current = v.matches.find((x) => x.id === v.current);
+  const flip = s.boardFlip ?? 0;
+  // Idle between the two runners of a pair shows the pair's own division (with the first runner's time); only Idle
+  // between pairs alternates М/Ж every BOARD_SECONDS.
+  const betweenRunners = s.phase === 'standby' && (s.previous === 'first' || s.previous === 'ready') && Boolean(current);
+  const rotating = s.phase === 'standby' && !betweenRunners;
+  const base = rotating || !current ? 0 : QUEUE_GENDERS.indexOf(current.g);
+  const turns = rotating && BOARD_SECONDS ? Math.floor((now() - s.since) / BOARD_SECONDS) : 0;
+  v.board = QUEUE_GENDERS[(base + turns + flip) % 2];
+  v.boardInterval = BOARD_SECONDS;
   v.activeParticipantId = null;
   v.nextParticipantId = null;
   v.fieldSize = FIELD_SIZE;
