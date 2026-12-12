@@ -141,6 +141,7 @@ export function uid(): string {
 }
 
 const now = (): number => Date.now() / 1000;
+export const BRONZE = process.env.KNOCKOUT_BRONZE === '1';
 export const BOARD_SECONDS = Math.max(0, Number(process.env.KNOCKOUT_BOARD_SECONDS ?? 10) || 0);
 /** Queue / board order: men first, then women (meeting 11.12). */
 const QUEUE_GENDERS: Gender[] = ['male', 'female'];
@@ -196,8 +197,8 @@ export function initial(roster: Person[]): State {
     attempt: null,
     since: now(),
     previous: null,
-    countdown: 15,
-    bronze: true,
+    countdown: 5,
+    bronze: false,
   };
 }
 
@@ -457,7 +458,7 @@ export function action(s: State, cmd: string, d: ActionData): void {
     else require(s.matches.length, 'Сетка уже пуста.');
     const revision = s.rev;
     const keep = { treadmill: s.treadmill, tournamentId: s.tournamentId };
-    const settings = cmd === 'reset_bracket' ? { bronze: s.bronze, countdown: s.countdown } : {};
+    const settings = cmd === 'reset_bracket' ? { countdown: s.countdown } : {};
     Object.assign(s, initial(roster), settings, keep, { rev: revision, accepted: {}, overlay: null });
   } else if (['add', 'csv', 'status', 'sub_roster'].includes(cmd)) {
     require(!s.locked, 'Список уже зафиксирован.');
@@ -479,9 +480,10 @@ export function action(s: State, cmd: string, d: ActionData): void {
     s.direct = {};
     flow(s, 'registration');
   } else if (cmd === 'draw') {
-    s.bronze = Boolean(d.bronze ?? s.bronze ?? true);
+    // Meeting 12.12: no race for 3rd place. Kept only behind KNOCKOUT_BRONZE=1 for the reference behaviour.
+    s.bronze = BRONZE;
     s.countdown = Number(d.countdown ?? s.countdown);
-    require(s.countdown === 15 || s.countdown === 30, 'Допустимый отсчёт 15 или 30 с.');
+    require([5, 15, 30].includes(s.countdown), 'Допустимый отсчёт 5, 15 или 30 с.');
     draw(s);
   } else if (cmd === 'swap' && ph !== 'draft') {
     // Extension: choose who runs first in the called pair, before anybody started.
@@ -675,8 +677,12 @@ export function view(s: State): View {
   }
   const current = v.matches.find((x) => x.id === v.current);
   const flip = s.boardFlip ?? 0;
-  const base = s.phase === 'standby' || !current ? 0 : QUEUE_GENDERS.indexOf(current.g);
-  const turns = s.phase === 'standby' && BOARD_SECONDS ? Math.floor((now() - s.since) / BOARD_SECONDS) : 0;
+  // Idle between the two runners of a pair shows the pair's own division (with the first runner's time); only Idle
+  // between pairs alternates М/Ж every BOARD_SECONDS.
+  const betweenRunners = s.phase === 'standby' && (s.previous === 'first' || s.previous === 'ready') && Boolean(current);
+  const rotating = s.phase === 'standby' && !betweenRunners;
+  const base = rotating || !current ? 0 : QUEUE_GENDERS.indexOf(current.g);
+  const turns = rotating && BOARD_SECONDS ? Math.floor((now() - s.since) / BOARD_SECONDS) : 0;
   v.board = QUEUE_GENDERS[(base + turns + flip) % 2];
   v.boardInterval = BOARD_SECONDS;
   v.activeParticipantId = null;

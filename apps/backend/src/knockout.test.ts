@@ -48,7 +48,7 @@ test('venue CSV "Фамилия;Имя" + male division → 16 runners, 8 pairs 
   assert.equal(d.matches.filter((m) => m.stage === 'pre').length, 0);
   assert.deepEqual(
     d.matches.map((m) => m.stage),
-    ['16', '16', '16', '16', '16', '16', '16', '16', '8', '8', '8', '8', '4', '4', 'bronze', '2']
+    ['16', '16', '16', '16', '16', '16', '16', '16', '8', '8', '8', '8', '4', '4', '2']
   );
   const everyone = new Set(r16.flatMap((m) => m.people));
   assert.equal(everyone.size, 16);
@@ -96,7 +96,6 @@ test('any available pair can be called; full pair cycle with TD run-result and d
   v = expireCountdown(svc);
   assert.equal(v.phase, 'running');
   assert.ok(svc.ownsRunSession(attempt));
-  assert.throws(() => svc.runResult({ runSessionId: attempt, resultTime: 250, distance: 999 }), /Дистанция/);
   assert.deepEqual(svc.runResult({ runSessionId: attempt, resultTime: 261.35, distance: 1000.2 }), { accepted: true });
   assert.deepEqual(svc.runResult({ runSessionId: attempt, resultTime: 261.35, distance: 1000.2 }), {
     accepted: true,
@@ -179,10 +178,11 @@ test('whole 16-runner tournament reaches podium and end; state persists and rest
     runPair(svc, 200 + guard, 300);
   }
   let v = svc.read();
-  assert.equal(v.matches.filter((m) => m.done).length, 16);
+  assert.equal(v.matches.filter((m) => m.done).length, 15);
+  assert.equal(v.matches.filter((m) => m.stage === 'bronze').length, 0);
   v = act(svc, 'podium');
   const contest = contestView(v);
-  assert.equal(contest.podium.length, 3);
+  assert.equal(contest.podium.length, 2);
   v = act(svc, 'end');
   assert.equal(v.phase, 'end');
 
@@ -394,6 +394,12 @@ test('meeting 12.12: one alternating М/Ж queue per stage; board flips in stand
   assert.equal(v.matches.find((m) => m.id === v.current)!.g, 'female');
   assert.equal(v.board, 'female');
   act(svc, 'standby');
+  assert.equal(svc.read().board, 'female', 'idle between runners keeps the pair division');
+  svc.state.since -= engine.BOARD_SECONDS * 3;
+  assert.equal(svc.read().board, 'female');
+  act(svc, 'resume');
+  runPair(svc, 250, 260);
+  act(svc, 'close_pair');
   const b0 = svc.read().board;
   svc.state.since -= engine.BOARD_SECONDS;
   assert.notEqual(svc.read().board, b0);
@@ -429,4 +435,42 @@ test('CSV with an optional phone column; phone kept per runner and absent when e
   assert.equal(v.roster[2].phone, undefined);
   const w = act(svc, 'add', { first: 'Мария', last: 'Кузнецова', g: 'female', phone: '8-912-000-11-22' });
   assert.equal(w.roster.at(-1)!.phone, '8-912-000-11-22');
+});
+
+test('a command sent from the countdown screen survives the automatic countdown → running step', () => {
+  const svc = new KnockoutService(null);
+  act(svc, 'csv', { csv: venueCsv, division: 'male' });
+  act(svc, 'draw', { bronze: true, countdown: 15 });
+  act(svc, 'lock');
+  act(svc, 'call');
+  const v = act(svc, 'start');
+  const staleRev = v.rev;
+  svc.state.since -= svc.state.countdown + 1;
+  assert.equal(svc.read().phase, 'running');
+  const after = svc.dispatch({ cmd: 'abort', rev: staleRev });
+  assert.equal(after.phase, 'ready');
+  // older revisions are still rejected
+  assert.throws(() => svc.dispatch({ cmd: 'call', rev: staleRev - 1 }));
+});
+
+test('TD AbortRun (pass_time 9999 or short distance) is a technical outcome: 200, attempt cancelled, back to start', () => {
+  const svc = new KnockoutService(null);
+  act(svc, 'csv', { csv: venueCsv, division: 'male' });
+  const d = act(svc, 'draw', { countdown: 5 });
+  assert.equal(d.countdown, 5);
+  assert.equal(d.bronze, false);
+  act(svc, 'lock');
+  act(svc, 'call');
+  act(svc, 'start');
+  let v = expireCountdown(svc);
+  const attempt = v.attempt!;
+  assert.deepEqual(svc.runResult({ runSessionId: attempt, resultTime: 9999, distance: 640 }), { accepted: true, aborted: true });
+  v = svc.read();
+  assert.equal(v.phase, 'ready');
+  assert.equal(v.attempt, null);
+  // the same abort repeated, or a late finish of it, is acknowledged and ignored
+  assert.deepEqual(svc.runResult({ runSessionId: attempt, resultTime: 9999, distance: 640 }), { accepted: true, ignored: true });
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  assert.deepEqual(svc.runResult({ runSessionId: v.attempt, resultTime: 250, distance: 999 }), { accepted: true, aborted: true });
 });

@@ -56,6 +56,7 @@ export class KnockoutService {
 
   private commit(next: State): View {
     const previous = this.state;
+    this.autoAdvancedFrom = null;
     next.rev += 1;
     this.save(next);
     this.state = next;
@@ -73,15 +74,26 @@ export class KnockoutService {
   read(): View {
     if (this.state.phase === 'countdown') {
       const next = structuredClone(this.state);
-      if (engine.advance(next)) return this.commit(next);
+      if (engine.advance(next)) {
+        const from = this.state.rev;
+        const v = this.commit(next);
+        this.autoAdvancedFrom = from;
+        return v;
+      }
     }
     return engine.view(this.state);
   }
 
+  /** Revision right before the automatic countdown → running step (the only change made without the operator). */
+  private autoAdvancedFrom: number | null = null;
+
   dispatch(body: Record<string, unknown>): View {
     this.read();
+    // A console that has not polled yet still shows the countdown: its rev is one behind only because of the
+    // automatic countdown → running step. Commands from that screen stay valid (abort / restart / cancel pair).
+    const justAdvanced = this.autoAdvancedFrom !== null && body.rev === this.autoAdvancedFrom && this.state.rev === this.autoAdvancedFrom + 1;
     engine.require(
-      body.rev === this.state.rev,
+      body.rev === this.state.rev || justAdvanced,
       'Состояние изменилось. Повторите действие на обновлённом экране.'
     );
     const next = structuredClone(this.state);
@@ -96,14 +108,21 @@ export class KnockoutService {
   }
 
   /** POST /api/run-result semantics from the reference handler. */
-  runResult(data: RunResultInput): { accepted: true; duplicate?: true; ignored?: true } {
+  runResult(data: RunResultInput): { accepted: true; duplicate?: true; ignored?: true; aborted?: true } {
     const s = this.read();
     const rid = data.runSessionId;
     engine.require(typeof rid === 'string' && rid, 'Нет runSessionId.');
     if (s.accepted?.[rid]) return { accepted: true, duplicate: true };
     // Late finish of an attempt the operator cancelled: confirm to TD, do not count (TD_INTEGRATION.md §4.5).
     if (s.cancelled?.[rid]) return { accepted: true, ignored: true };
-    engine.require(Number(data.distance ?? 0) >= 1000, 'Дистанция меньше 1000 м.');
+    // TD_INTEGRATION.md §6: AbortRun may send pass_time 9999 and the real (short) distance. That is a technical
+    // outcome, not an error: the attempt is cancelled and the runner goes back to the start gate.
+    const technical = Number(data.resultTime) >= 9999 || Number(data.distance ?? 0) < 1000;
+    if (technical) {
+      engine.require(rid === s.attempt && ['countdown', 'running'].includes(s.phase), 'Попытка уже сменилась.');
+      this.dispatch({ cmd: 'abort', rev: s.rev });
+      return { accepted: true, aborted: true };
+    }
     this.dispatch({ cmd: 'finish', rev: s.rev, attempt: rid, seconds: data.resultTime });
     return { accepted: true };
   }
@@ -262,6 +281,8 @@ export function screensFor(v: View): string[] {
   switch (v.phase) {
     case 'standby':
       if (!v.locked) return ['figma/idle', 'title'];
+      // Between runners: the pair's bracket with the first runner's time in its cell (Figma B2).
+      if (m && v.previous === 'first') return ['figma/idle-grid-result', `figma/grid-${v.board}`, `grid-${v.board}`];
       return [`figma/grid-${v.board}`, `grid-${v.board}`];
     case 'ready':
       return ['figma/vs-announce', 'vs-first'];
