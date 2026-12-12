@@ -65,6 +65,8 @@ export interface State {
   previous: Phase | null;
   countdown: number;
   bronze: boolean;
+  /** Extension: operator «Сменить М/Ж» presses (parity flips the shown division). */
+  boardFlip?: number;
   overlay?: 'grid' | null;
   accepted?: Record<string, string>;
   /** Extension: attempts cancelled by the operator (abort / restart / cancel_pair). Late TD finishes are acknowledged and ignored. */
@@ -87,6 +89,9 @@ export interface View extends Omit<State, 'matches'> {
   /** Extension: required runners per division and the operator hint when the roster does not match. */
   fieldSize: number;
   fieldProblem: string | null;
+  /** Extension: which division's bracket/leaderboard TD shows now. In standby it alternates every `boardInterval` s. */
+  board: Gender;
+  boardInterval: number;
 }
 
 export const ROUND: Record<string, string> = { '16': '1/8 финала', '8': '1/4 финала', '4': 'Полуфинал', '2': 'Финал' };
@@ -134,6 +139,9 @@ export function uid(): string {
 }
 
 const now = (): number => Date.now() / 1000;
+export const BOARD_SECONDS = Math.max(0, Number(process.env.KNOCKOUT_BOARD_SECONDS ?? 10) || 0);
+/** Queue / board order: men first, then women (meeting 11.12). */
+const QUEUE_GENDERS: Gender[] = ['male', 'female'];
 
 function shuffle<T>(list: T[]): void {
   for (let i = list.length - 1; i > 0; i--) {
@@ -237,9 +245,10 @@ export function draw(s: State): void {
   require(s.matches.length, 'Добавьте участников.');
   s.matches.sort(
     (a, b) =>
+      // Meeting 11.12: within a stage the queue alternates men / women (М1, Ж1, М2, Ж2 …).
       STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) ||
-      GENDERS.indexOf(a.g) - GENDERS.indexOf(b.g) ||
-      a.n - b.n
+      a.n - b.n ||
+      QUEUE_GENDERS.indexOf(a.g) - QUEUE_GENDERS.indexOf(b.g)
   );
   flow(s, 'draft');
 }
@@ -271,7 +280,8 @@ export function group(s: State): Match[] {
   const unfinished = s.matches.filter((m) => !m.done);
   if (!unfinished.length) return [];
   const first = unfinished[0];
-  return unfinished.filter((m) => m.stage === first.stage && m.g === first.g && resolved(s, m));
+  // Both divisions share one alternating queue per stage.
+  return unfinished.filter((m) => m.stage === first.stage && resolved(s, m));
 }
 
 export function infer(s: State, m: Match): [boolean, string | null] {
@@ -464,11 +474,15 @@ export function action(s: State, cmd: string, d: ActionData): void {
     require(t, 'Пара не найдена.');
     if (cmd === 'swap') t.refs.reverse();
     else if (cmd === 'move') {
+      // Moves within the same division and stage; the M/Ж alternation stays intact.
       const j = s.matches.indexOf(t);
-      const k = j + Number(d.delta);
-      require(Math.abs(j - k) === 1 && k >= 0 && k < s.matches.length, 'Край очереди.');
+      const step = Number(d.delta);
+      require(step === 1 || step === -1, 'Край очереди.');
+      let k = j + step;
+      while (k >= 0 && k < s.matches.length && s.matches[k].g !== t.g) k += step;
+      require(k >= 0 && k < s.matches.length, 'Край очереди.');
       const peer = s.matches[k];
-      require(t.g === peer.g && t.stage === peer.stage, 'Край очереди стадии.');
+      require(t.stage === peer.stage, 'Край очереди стадии.');
       s.matches[j] = peer;
       s.matches[k] = t;
     } else {
@@ -590,6 +604,9 @@ export function action(s: State, cmd: string, d: ActionData): void {
     require(['queue', 'ready', 'first', 'winner', 'podium', 'end'].includes(ph), 'Дождитесь окончания забега.');
     s.previous = ph;
     flow(s, 'standby');
+  } else if (cmd === 'board') {
+    // Extension: «Сменить М/Ж» — flip the division shown on the bracket/leaderboard.
+    s.boardFlip = (s.boardFlip ?? 0) + 1;
   } else if (cmd === 'close_pair') {
     // Extension: «Завершить забег пары» → Idle; the next pair is called from there.
     require(ph === 'winner', 'Сначала покажите победителя.');
@@ -629,6 +646,11 @@ export function view(s: State): View {
     vm.available = available.has(vm.id);
   }
   const current = v.matches.find((x) => x.id === v.current);
+  const flip = s.boardFlip ?? 0;
+  const base = s.phase === 'standby' || !current ? 0 : QUEUE_GENDERS.indexOf(current.g);
+  const turns = s.phase === 'standby' && BOARD_SECONDS ? Math.floor((now() - s.since) / BOARD_SECONDS) : 0;
+  v.board = QUEUE_GENDERS[(base + turns + flip) % 2];
+  v.boardInterval = BOARD_SECONDS;
   v.activeParticipantId = null;
   v.nextParticipantId = null;
   v.fieldSize = FIELD_SIZE;

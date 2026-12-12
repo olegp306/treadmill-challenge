@@ -244,6 +244,8 @@ export function contestView(v: View) {
     since: v.since,
     currentMatch: matchView(current, true),
     nextMatch: matchView(nextMatch, false),
+    board: v.board,
+    boardInterval: v.boardInterval,
     podium,
   };
 }
@@ -253,6 +255,7 @@ export function screenFor(v: View): string {
   const m = v.matches.find((x) => x.id === v.current);
   const g = m?.g ?? v.roster[0]?.g ?? 'male';
   if (v.overlay === 'grid') return `grid-${g}`;
+  if (v.phase === 'standby') return `grid-${v.board}`;
   switch (v.phase) {
     case 'ready':
       return 'vs-first';

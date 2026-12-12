@@ -368,3 +368,54 @@ test('meeting flow: Idle between runners, «Приготовить участн�
   assert.notEqual(svc.state.current, first);
   assert.equal(svc.state.previous, null);
 });
+
+test('meeting 12.12: one alternating М/Ж queue per stage; board flips in standby and by «Сменить М/Ж»', () => {
+  const svc = new KnockoutService(null);
+  const rows = ['Фамилия;Имя;Пол'];
+  for (let i = 1; i <= 16; i++) rows.push(`М${i};И;М`, `Ж${i};И;Ж`);
+  act(svc, 'csv', { csv: rows.join('\n') });
+  const d = act(svc, 'draw', { bronze: true, countdown: 15 });
+  const r16 = d.matches.filter((m) => m.stage === '16');
+  assert.equal(r16.length, 16);
+  assert.deepEqual(
+    r16.map((m) => m.g),
+    Array.from({ length: 16 }, (_, k) => (k % 2 ? 'female' : 'male'))
+  );
+  let v = act(svc, 'lock');
+  assert.equal(v.matches.filter((m) => m.available).length, 16);
+  // moving a pair keeps the alternation: it swaps with the next pair of the same division
+  // (only in draft, so check move on a fresh draw)
+  act(svc, 'call');
+  assert.equal(svc.read().matches.find((m) => m.id === svc.state.current)!.g, 'male');
+  assert.equal(svc.read().board, 'male');
+  runPair(svc, 250, 260);
+  act(svc, 'close_pair');
+  v = act(svc, 'call');
+  assert.equal(v.matches.find((m) => m.id === v.current)!.g, 'female');
+  assert.equal(v.board, 'female');
+  act(svc, 'standby');
+  const b0 = svc.read().board;
+  svc.state.since -= engine.BOARD_SECONDS;
+  assert.notEqual(svc.read().board, b0);
+  const b1 = svc.read().board;
+  act(svc, 'board');
+  assert.equal(svc.read().board, b0);
+  assert.notEqual(b0, b1);
+});
+
+test('move in draft swaps with the neighbour of the same division and stage', () => {
+  const svc = new KnockoutService(null);
+  const rows = ['Фамилия;Имя;Пол'];
+  for (let i = 1; i <= 16; i++) rows.push(`М${i};И;М`, `Ж${i};И;Ж`);
+  act(svc, 'csv', { csv: rows.join('\n') });
+  const d = act(svc, 'draw', { bronze: true, countdown: 15 });
+  const [m1, , m2] = d.matches;
+  act(svc, 'move', { id: m1.id, delta: 1 });
+  const ids = svc.state.matches.map((m) => m.id);
+  assert.equal(ids[0], m2.id);
+  assert.equal(ids[2], m1.id);
+  assert.deepEqual(
+    svc.state.matches.slice(0, 16).map((m) => m.g),
+    Array.from({ length: 16 }, (_, k) => (k % 2 ? 'female' : 'male'))
+  );
+});
