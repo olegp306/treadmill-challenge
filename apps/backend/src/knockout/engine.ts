@@ -67,6 +67,8 @@ export interface State {
   previous: Phase | null;
   countdown: number;
   bronze: boolean;
+  /** Extension: «Показать победителя» after the 2nd runner — the compare screen stays COMPARE_SECONDS, then winner. */
+  autoWinner?: boolean;
   /** Extension: operator «Сменить М/Ж» presses (parity flips the shown division). */
   boardFlip?: number;
   overlay?: 'grid' | null;
@@ -142,6 +144,7 @@ export function uid(): string {
 
 const now = (): number => Date.now() / 1000;
 export const BRONZE = process.env.KNOCKOUT_BRONZE === '1';
+export const COMPARE_SECONDS = Math.max(1, Number(process.env.KNOCKOUT_COMPARE_SECONDS ?? 4) || 4);
 export const BOARD_SECONDS = Math.max(0, Number(process.env.KNOCKOUT_BOARD_SECONDS ?? 10) || 0);
 /** Queue / board order: men first, then women (meeting 11.12). */
 const QUEUE_GENDERS: Gender[] = ['male', 'female'];
@@ -207,6 +210,7 @@ export function match(s: { matches: Match[] }, mid: string | null | undefined): 
 }
 
 function flow(s: State, phase: Phase): void {
+  if (phase !== 'compare') s.autoWinner = false;
   s.phase = phase;
   s.since = now();
   s.overlay = null;
@@ -569,6 +573,7 @@ export function action(s: State, cmd: string, d: ActionData): void {
   } else if (cmd === 'result') {
     require(ph === 'finish', 'Сначала нужен финиш.');
     flow(s, i === 0 ? 'first' : 'compare');
+    if (i === 1 && d.auto) s.autoWinner = true;
   } else if (cmd === 'dns') {
     require(['ready', 'first', 'prepare'].includes(ph), 'Неявка отмечается до старта.');
     i = ph === 'prepare' ? i : Number(ph === 'first');
@@ -663,6 +668,15 @@ export function action(s: State, cmd: string, d: ActionData): void {
 export function advance(s: State): boolean {
   if (s.phase === 'countdown' && now() - s.since >= s.countdown) {
     flow(s, 'running');
+    return true;
+  }
+  if (s.phase === 'compare' && s.autoWinner && now() - s.since >= COMPARE_SECONDS) {
+    const m = match(s, s.current);
+    if (!m || !infer(s, m)[0]) {
+      s.autoWinner = false; // tie: the operator decides (restart)
+      return true;
+    }
+    finishPair(s, m);
     return true;
   }
   return false;

@@ -20,7 +20,7 @@ import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { knockout, contestChangedAddress } from '../knockout/index.js';
 import { KnockoutError } from '../knockout/engine.js';
-import { contestView, screensFor, tdTable } from '../knockout/service.js';
+import { contestView, orderView, screensFor, tdTable } from '../knockout/service.js';
 import { getAppVersion } from '../version.js';
 
 export const KNOCKOUT_BASE = '/knockout';
@@ -133,6 +133,11 @@ export default async function knockoutRoutes(app: FastifyInstance): Promise<void
 
   app.get(`${KNOCKOUT_BASE}/api/contest`, async (_request, reply) =>
     reply.header('Cache-Control', 'no-store').send({ entries: [], contest: contestView(knockout.read()) })
+  );
+
+  // Public: running order for the audience leaderboard (switch «Порядок забегов»).
+  app.get(`${KNOCKOUT_BASE}/api/order`, async (_request, reply) =>
+    reply.header('Cache-Control', 'no-store').send(orderView(knockout.read()))
   );
 
   app.get(`${KNOCKOUT_BASE}/api/info`, async () => {

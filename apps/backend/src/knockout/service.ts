@@ -72,7 +72,7 @@ export class KnockoutService {
   }
 
   read(): View {
-    if (this.state.phase === 'countdown') {
+    if (this.state.phase === 'countdown' || (this.state.phase === 'compare' && this.state.autoWinner)) {
       const next = structuredClone(this.state);
       if (engine.advance(next)) {
         const from = this.state.rev;
@@ -316,4 +316,48 @@ export function screensFor(v: View): string[] {
 /** First candidate name (kept for callers/tests that only need the label). */
 export function screenFor(v: View): string {
   return screensFor(v)[0];
+}
+
+const STAGE_LABEL: Record<string, string> = {
+  pre: 'Предварительный',
+  '16': '1/8 финала',
+  '8': '1/4 финала',
+  '4': 'Полуфинал',
+  bronze: 'За 3 место',
+  '2': 'Финал',
+};
+
+/**
+ * Public running order for the audience leaderboard: the pairs of the current stage in queue order
+ * (М/Ж alternating). Names only — no phones or ids beyond what the screen needs.
+ */
+export function orderView(v: View) {
+  const people = new Map(v.roster.map((p) => [p.id, p]));
+  const unfinished = v.matches.find((m) => !m.done);
+  const stage = unfinished?.stage ?? null;
+  const nextId = v.matches.find((m) => m.available && !m.done && m.id !== v.current)?.id ?? null;
+  const pairs = stage
+    ? v.matches
+        .filter((m) => m.stage === stage)
+        .map((m, k) => ({
+          order: k + 1,
+          gender: m.g,
+          stage: m.stage,
+          stageLabel: STAGE_LABEL[m.stage] ?? m.stage,
+          matchNumber: m.n,
+          runners: m.people.map((pid) => {
+            const p = pid ? people.get(pid) : undefined;
+            return p ? { firstName: p.first, lastName: p.last } : null;
+          }),
+          status: m.done ? 'done' : m.id === v.current ? 'current' : m.id === nextId ? 'next' : 'waiting',
+          winnerIndex: m.done && m.winner ? m.people.indexOf(m.winner) : null,
+        }))
+    : [];
+  return {
+    revision: v.rev,
+    locked: v.locked,
+    stage,
+    stageLabel: stage ? STAGE_LABEL[stage] ?? stage : null,
+    pairs: v.locked ? pairs : [],
+  };
 }

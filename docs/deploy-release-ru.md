@@ -3,20 +3,20 @@
 Схема: сервер забирает из Git **конкретную версию** (тег), сверяет, что это именно она,
 и разворачивает её **в новой папке рядом со старой**. Старая папка остаётся для отката.
 
-Текущая версия: **0.7.0**, тег `v0.7.0`, что в неё вошло — см. `CHANGELOG.md`.
+Текущая версия: **0.8.0**, тег `v0.8.0`, что в неё вошло — см. `CHANGELOG.md`.
 
 ---
 
 ## 0. Как понять, какая версия «правильная»
 
-| Признак | Где смотреть | Для 0.7.0 |
+| Признак | Где смотреть | Для 0.8.0 |
 |---|---|---|
-| Тег в Git | `git describe --tags` | `v0.7.0` |
-| Коммит | `git rev-parse --short HEAD` | совпадает с `git rev-parse --short v0.7.0` и с коммитом тега на GitHub |
-| Версия в манифесте | `node -p "require('./package.json').version"` | `0.7.0` |
-| Версия работающего бэкенда | `GET http://<IP>:3001/api/version` | `{"version":"0.7.0"}` |
-| Версия в шапке пульта | `http://<IP>:3001/knockout/` | `v0.7.0` рядом с «Пульт оператора» |
-| Запись в журнале изменений | `CHANGELOG.md`, раздел `## [0.7.0]` | есть |
+| Тег в Git | `git describe --tags` | `v0.8.0` |
+| Коммит | `git rev-parse --short HEAD` | совпадает с `git rev-parse --short v0.8.0` и с коммитом тега на GitHub |
+| Версия в манифесте | `node -p "require('./package.json').version"` | `0.8.0` |
+| Версия работающего бэкенда | `GET http://<IP>:3001/api/version` | `{"version":"0.8.0"}` |
+| Версия в шапке пульта | `http://<IP>:3001/knockout/` | `v0.8.0` рядом с «Пульт оператора» |
+| Запись в журнале изменений | `CHANGELOG.md`, раздел `## [0.8.0]` | есть |
 
 Номер версии хранится в корневом `package.json`; `apps/backend`, `apps/frontend`, `packages/shared` синхронизирует
 скрипт `pnpm run release:*` (см. `docs/VERSIONING.md`). `apps/remote-*` — отдельный удалённый продукт со своей версией.
@@ -33,13 +33,13 @@
 
 ```bat
 cd C:\Repos
-git clone --branch v0.7.0 --depth 1 https://github.com/olegp306/treadmill-challenge.git treadmill-challenge-0.7.0
-cd treadmill-challenge-0.7.0
+git clone --branch v0.8.0 --depth 1 https://github.com/olegp306/treadmill-challenge.git treadmill-challenge-0.8.0
+cd treadmill-challenge-0.8.0
 git describe --tags
 node -p "require('./package.json').version"
 ```
 
-Обе команды должны вывести `v0.7.0` и `0.7.0`. Если нет — остановиться.
+Обе команды должны вывести `v0.8.0` и `0.8.0`. Если нет — остановиться.
 
 ## 3. Установить и собрать
 
@@ -61,10 +61,10 @@ pnpm run build:backend
 | Настройки окружения | `apps\backend\.env`, `apps\frontend\.env` (если есть) |
 
 ```bat
-robocopy C:\Repos\treadmill-challenge\apps\backend\data   C:\Repos\treadmill-challenge-0.7.0\apps\backend\data   /E
-robocopy C:\Repos\treadmill-challenge\apps\backend\backup C:\Repos\treadmill-challenge-0.7.0\apps\backend\backup /E
-copy C:\Repos\treadmill-challenge\apps\backend\.env  C:\Repos\treadmill-challenge-0.7.0\apps\backend\.env
-copy C:\Repos\treadmill-challenge\apps\frontend\.env C:\Repos\treadmill-challenge-0.7.0\apps\frontend\.env
+robocopy C:\Repos\treadmill-challenge\apps\backend\data   C:\Repos\treadmill-challenge-0.8.0\apps\backend\data   /E
+robocopy C:\Repos\treadmill-challenge\apps\backend\backup C:\Repos\treadmill-challenge-0.8.0\apps\backend\backup /E
+copy C:\Repos\treadmill-challenge\apps\backend\.env  C:\Repos\treadmill-challenge-0.8.0\apps\backend\.env
+copy C:\Repos\treadmill-challenge\apps\frontend\.env C:\Repos\treadmill-challenge-0.8.0\apps\frontend\.env
 ```
 
 (Копировать **после** остановки старой версии, чтобы база не изменилась во время копирования — см. шаг 5.)
@@ -73,14 +73,14 @@ copy C:\Repos\treadmill-challenge\apps\frontend\.env C:\Repos\treadmill-challeng
 
 1. Остановить старую версию: закрыть окно `start-app.bat` или в старой папке `pnpm run dev:stop`.
 2. Выполнить шаг 4 (копирование данных).
-3. Запустить новую: `C:\Repos\treadmill-challenge-0.7.0\start-app.bat`.
+3. Запустить новую: `C:\Repos\treadmill-challenge-0.8.0\start-app.bat`.
 4. Обновить ярлык автозапуска (`shell:startup` или Планировщик задач) на `start-app.bat` новой папки.
 
 ## 6. Проверить
 
 | Проверка | Ожидаемо |
 |---|---|
-| `http://<IP>:3001/api/version` | `0.7.0` |
+| `http://<IP>:3001/api/version` | `0.8.0` |
 | `http://<IP>:5173/` | киоск открывается, лидерборд на месте |
 | `http://<IP>:3001/knockout/` | пульт 1K Knockout |
 | `http://<IP>:3001/knockout/api/state` | JSON с `"fieldSize":16` |

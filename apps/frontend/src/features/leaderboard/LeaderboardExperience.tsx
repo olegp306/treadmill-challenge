@@ -13,6 +13,7 @@ import { Sheet } from '../../ui/components/Sheet';
 import { ui } from '../../ui/tokens';
 import { formatRunResult, formatTimeResultMmSs } from '../../utils/runResultFormat';
 import { useInactivityReset } from '../../hooks/useInactivityReset';
+import { KnockoutOrderBoard, useKnockoutOrder } from './KnockoutOrderBoard';
 import {
   LEADERBOARD_SEARCH_FEEDBACK_MS,
   LEADERBOARD_SEARCH_MIN_QUERY_LENGTH,
@@ -141,6 +142,11 @@ export function LeaderboardExperience({
   const [carouselIndex, setCarouselIndex] = useState(0);
   /** Все три лидерборда показывают зачёты только этого пола. */
   const [selectedSex, setSelectedSex] = useState<Gender>('male');
+  /** Switch: regular leaderboards or the 1K Knockout running order (`?view=order` opens it directly). */
+  const [view, setView] = useState<'board' | 'order'>(() => (searchParams.get('view') === 'order' ? 'order' : 'board'));
+  const knockoutOrder = useKnockoutOrder();
+  const hasKnockoutOrder = (knockoutOrder?.pairs.length ?? 0) > 0;
+  const showOrder = view === 'order';
   const [slides, setSlides] = useState<SlideState[]>(() =>
     Array.from({ length: 6 }, () => emptySlide())
   );
@@ -423,6 +429,7 @@ export function LeaderboardExperience({
 
   const setGenderTab = useCallback((sex: Gender) => {
     setSelectedSex(sex);
+    setView('board');
   }, []);
 
   const centerLoading = slides[centerIdx]?.loading ?? true;
@@ -623,7 +630,7 @@ export function LeaderboardExperience({
                   ...styles.genderTab,
                   ...(isEmbedLayout ? styles.genderTabEmbed : {}),
                   ...(isNarrowEmbedLayout ? styles.genderTabEmbedNarrow : {}),
-                  ...(selectedSex === 'female' ? styles.genderTabActive : styles.genderTabIdle),
+                  ...(!showOrder && selectedSex === 'female' ? styles.genderTabActive : styles.genderTabIdle),
                 }}
                 onClick={() => setGenderTab('female')}
               >
@@ -635,12 +642,26 @@ export function LeaderboardExperience({
                   ...styles.genderTab,
                   ...(isEmbedLayout ? styles.genderTabEmbed : {}),
                   ...(isNarrowEmbedLayout ? styles.genderTabEmbedNarrow : {}),
-                  ...(selectedSex === 'male' ? styles.genderTabActive : styles.genderTabIdle),
+                  ...(!showOrder && selectedSex === 'male' ? styles.genderTabActive : styles.genderTabIdle),
                 }}
                 onClick={() => setGenderTab('male')}
               >
                 Мужчины
               </button>
+              {hasKnockoutOrder || showOrder ? (
+                <button
+                  type="button"
+                  style={{
+                    ...styles.genderTab,
+                    ...(isEmbedLayout ? styles.genderTabEmbed : {}),
+                    ...(isNarrowEmbedLayout ? styles.genderTabEmbedNarrow : {}),
+                    ...(showOrder ? styles.genderTabActive : styles.genderTabIdle),
+                  }}
+                  onClick={() => setView('order')}
+                >
+                  Порядок забегов
+                </button>
+              ) : null}
             </div>
 
             {isEmbedLayout && !isNarrowEmbedLayout && useBelowTabsSearch ? <div style={styles.embedSearchWrap}>{searchControls}</div> : null}
@@ -655,7 +676,9 @@ export function LeaderboardExperience({
                 transition: `opacity ${CAROUSEL_FADE_MS}ms ease`,
               }}
             >
-              {dataUnavailable ? (
+              {showOrder ? (
+                <KnockoutOrderBoard order={knockoutOrder} />
+              ) : dataUnavailable ? (
                 <p
                   style={{
                     ...styles.muted,
