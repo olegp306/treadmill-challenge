@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as engine from './knockout/engine.js';
-import { KnockoutService, contestView, orderView, tdTable } from './knockout/service.js';
+import { KnockoutService, bracketView, contestView, orderView, tdTable } from './knockout/service.js';
 
 const venueCsv = [
   'Фамилия;Имя',
@@ -530,4 +530,54 @@ test('«Показать победителя» after the 2nd runner: compare fo
   v = svc.read();
   assert.equal(v.phase, 'compare');
   assert.equal(v.autoWinner, false);
+});
+
+test('public bracket for the big screen: both divisions, next per division, times m:ss, no phones', () => {
+  const svc = new KnockoutService(null);
+  const rows = ['Фамилия;Имя;Пол;Телефон'];
+  for (let i = 1; i <= 16; i++) rows.push(`М${i};И;М;+7 900 000-00-0${i % 10}`, `Ж${i};И;Ж;`);
+  act(svc, 'csv', { csv: rows.join('\n') });
+  act(svc, 'draw', { countdown: 5 });
+  assert.equal(bracketView(svc.read()).divisions.length, 0, 'hidden until the bracket is locked');
+  act(svc, 'lock');
+  let b = bracketView(svc.read());
+  assert.deepEqual(b.divisions.map((d) => d.gender), ['female', 'male']);
+  const men = () => b.divisions.find((d) => d.gender === 'male')!;
+  const women = () => b.divisions.find((d) => d.gender === 'female')!;
+  assert.deepEqual(men().stages.map((s) => [s.label, s.matches.length]), [
+    ['1/8 финала', 8],
+    ['1/4 финала', 4],
+    ['1/2 финала', 2],
+    ['Финал', 1],
+  ]);
+  assert.equal(women().subtitle, 'Сетка зафиксирована / старт 1/8 финала');
+  assert.equal(men().stages[0].matches[0].status, 'next');
+  assert.equal(women().stages[0].matches[0].status, 'next', '«Далее» is per division');
+  assert.ok(!JSON.stringify(b).includes('+7'), 'no phones on the public screen');
+
+  act(svc, 'call');
+  act(svc, 'start');
+  b = bracketView(svc.read());
+  assert.equal(b.board, 'male', 'the running pair’s division is shown');
+  assert.equal(men().stages[0].matches[0].status, 'current');
+  assert.equal(men().subtitle, '1/8 финала / Мужчины / пара 1 из 8');
+
+  svc.state.phase = 'countdown';
+  const v = expireCountdown(svc);
+  svc.runResult({ runSessionId: v.attempt, resultTime: 261.4, distance: 1000 });
+  act(svc, 'result');
+  act(svc, 'start');
+  const v2 = expireCountdown(svc);
+  svc.runResult({ runSessionId: v2.attempt, resultTime: 275, distance: 1000 });
+  act(svc, 'result');
+  act(svc, 'ko');
+  act(svc, 'winner');
+  b = bracketView(svc.read());
+  const first = men().stages[0].matches[0];
+  assert.equal(first.status, 'done');
+  assert.equal(first.winnerIndex, 0);
+  assert.deepEqual(first.runners.map((r) => r.time), ['4:21', '4:35']);
+  assert.equal(men().stages[1].matches[0].runners[0].lastName, first.runners[0].lastName, 'winner advances to 1/4');
+  assert.equal(men().stages[0].matches[1].status, 'next');
+  assert.equal(men().subtitle, '1/8 финала / Мужчины / пара 2 из 8');
 });

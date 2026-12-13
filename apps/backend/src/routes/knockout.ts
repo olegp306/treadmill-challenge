@@ -10,6 +10,8 @@
  *   POST /knockout/api/preview      image/jpeg body from TD
  *   GET  /knockout/api/td           flat table of integration/state.py (JSON, ?format=tsv)
  *   GET  /knockout/api/contest      `contest` block (TD_INTEGRATION.md §3)
+ *   GET  /knockout/api/order        public running order of the current stage
+ *   GET  /knockout/api/bracket      public bracket of both divisions for the big screen (/leaderboard/screen)
  *   GET  /knockout/api/info         LAN URLs for TD / iPad
  */
 import os from 'node:os';
@@ -20,7 +22,7 @@ import path from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { knockout, contestChangedAddress } from '../knockout/index.js';
 import { KnockoutError } from '../knockout/engine.js';
-import { contestView, orderView, screensFor, tdTable } from '../knockout/service.js';
+import { bracketView, contestView, orderView, screensFor, tdTable } from '../knockout/service.js';
 import { getAppVersion } from '../version.js';
 
 export const KNOCKOUT_BASE = '/knockout';
@@ -138,6 +140,11 @@ export default async function knockoutRoutes(app: FastifyInstance): Promise<void
   // Public: running order for the audience leaderboard (switch «Порядок забегов»).
   app.get(`${KNOCKOUT_BASE}/api/order`, async (_request, reply) =>
     reply.header('Cache-Control', 'no-store').send(orderView(knockout.read()))
+  );
+
+  // Public: full bracket of both divisions for the big immersive screen (`/leaderboard/screen`). Names and times only.
+  app.get(`${KNOCKOUT_BASE}/api/bracket`, async (_request, reply) =>
+    reply.header('Cache-Control', 'no-store').send(bracketView(knockout.read()))
   );
 
   app.get(`${KNOCKOUT_BASE}/api/info`, async () => {

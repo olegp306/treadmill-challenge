@@ -361,3 +361,99 @@ export function orderView(v: View) {
     pairs: v.locked ? pairs : [],
   };
 }
+
+const STAGE_SCREEN: Record<string, string> = {
+  '16': '1/8 финала',
+  '8': '1/4 финала',
+  '4': '1/2 финала',
+  '2': 'Финал',
+};
+const GENDER_SCREEN: Record<engine.Gender, string> = { female: 'Женщины', male: 'Мужчины' };
+
+/**
+ * Public bracket for the big immersive screen (`/leaderboard/screen`, Figma «Бриф Олег» C2/C3):
+ * both divisions with names and m:ss times only (no phones), the pair running now and the next one,
+ * the division to show (`board`) and the subtitle line. Preliminaries and the bronze match are not drawn.
+ */
+export function bracketView(v: View, nowMs = Date.now()) {
+  const people = new Map(v.roster.map((p) => [p.id, p]));
+  const current = v.matches.find((m) => m.id === v.current) ?? null;
+  const queue = v.matches.filter((m) => m.available && !m.done && m.id !== v.current);
+  const inPair = Boolean(current) && !['winner', 'podium', 'end', 'queue'].includes(v.phase);
+
+  // Which division to show: TD's own alternation in Idle, the running pair's division during a pair,
+  // otherwise the screen alternates by itself every boardInterval seconds.
+  let board: engine.Gender = v.board;
+  if (v.phase !== 'standby') {
+    if (inPair && current) board = current.g;
+    else if (v.boardInterval) board = engine.GENDERS[Math.floor(nowMs / 1000 / v.boardInterval) % 2];
+  }
+
+  const fmt = (ms: number | null) => (ms == null ? null : `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`);
+
+  const divisions = engine.GENDERS.map((g) => {
+    const mine = v.matches.filter((m) => m.g === g && m.stage in STAGE_SCREEN);
+    if (!mine.length) return null;
+    // «Далее» is per division: the next pair of this division in the shared М/Ж queue.
+    const next = queue.find((m) => m.g === g) ?? null;
+    const stages = ['16', '8', '4', '2']
+      .map((st) => ({
+        stage: st,
+        label: STAGE_SCREEN[st],
+        matches: mine
+          .filter((m) => m.stage === st)
+          .sort((a, b) => a.n - b.n)
+          .map((m) => ({
+            id: m.id,
+            number: m.n,
+            done: m.done,
+            status: inPair && m.id === current?.id ? 'current' : m.id === next?.id ? 'next' : m.done ? 'done' : 'waiting',
+            winnerIndex: m.done && m.winner ? m.people.indexOf(m.winner) : null,
+            runners: m.people.map((pid, i) => {
+              const p = pid ? people.get(pid) : undefined;
+              return {
+                firstName: p?.first ?? null,
+                lastName: p?.last ?? null,
+                time: m.dns[i] ? 'н/я' : fmt(m.times[i]),
+              };
+            }),
+          })),
+      }))
+      .filter((s) => s.matches.length);
+
+    // Subtitle: «Сетка зафиксирована / старт 1/8 финала» → «1/8 финала / Мужчины / пара 3 из 8» → «Финал завершён».
+    const open = mine.find((m) => !m.done);
+    const final = mine.find((m) => m.stage === '2');
+    let subtitle: string;
+    let champion: { firstName: string; lastName: string } | null = null;
+    if (!v.matches.some((m) => m.done) && !inPair) {
+      subtitle = `Сетка зафиксирована / старт ${STAGE_SCREEN[mine[0].stage] ?? ''}`.trim();
+    } else if (!open) {
+      const p = final?.winner ? people.get(final.winner) : undefined;
+      if (p) champion = { firstName: p.first, lastName: p.last };
+      subtitle = p ? `${GENDER_SCREEN[g]} / победитель — ${p.first} ${p.last}` : `${GENDER_SCREEN[g]} / финал завершён`;
+    } else {
+      const inStage = mine.filter((m) => m.stage === open.stage);
+      const focus =
+        (inPair && current?.g === g && current.stage === open.stage ? current : null) ??
+        (next?.stage === open.stage ? next : null) ??
+        open;
+      subtitle =
+        inStage.length > 1
+          ? `${STAGE_SCREEN[open.stage]} / ${GENDER_SCREEN[g]} / пара ${focus.n} из ${inStage.length}`
+          : `${STAGE_SCREEN[open.stage]} / ${GENDER_SCREEN[g]}`;
+    }
+    return { gender: g, label: GENDER_SCREEN[g], subtitle, champion, stages };
+  }).filter((d): d is NonNullable<typeof d> => d !== null);
+
+  if (!divisions.some((d) => d.gender === board) && divisions.length) board = divisions[0].gender;
+
+  return {
+    revision: v.rev,
+    locked: v.locked,
+    phase: v.phase,
+    board,
+    boardInterval: v.boardInterval,
+    divisions: v.locked ? divisions : [],
+  };
+}
