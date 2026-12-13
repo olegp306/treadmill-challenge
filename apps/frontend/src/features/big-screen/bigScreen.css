@@ -1,0 +1,306 @@
+/*
+ * Big immersive screen (1K Knockout bracket). Sizes are Figma pixels × var(--u), see BigBracketScreen.tsx.
+ * Proxima Nova is used when it is installed on the display PC; otherwise Montserrat (bundled, OFL) — the
+ * ProximaNova-*.woff2 files in public/ are Oswald placeholders and would look condensed here.
+ */
+@font-face {
+  font-family: 'BigScreen Sans';
+  font-weight: 400;
+  src: local('Proxima Nova'), local('ProximaNova-Regular'), local('Proxima Nova Regular');
+}
+@font-face {
+  font-family: 'BigScreen Sans';
+  font-weight: 700;
+  src: local('Proxima Nova Bold'), local('ProximaNova-Bold');
+}
+
+.bs-root {
+  --red: #e6233a;
+  --top: #060608;
+  --sans: 'BigScreen Sans', 'Montserrat', 'Helvetica Neue', Arial, sans-serif;
+  --wide: 'Druk Wide Cyr', 'Montserrat', sans-serif;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--top);
+  color: #fff;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: geometricPrecision;
+  cursor: none;
+  user-select: none;
+}
+.bs-root--female {
+  --top: #0f050a;
+}
+
+.bs-viewport {
+  position: relative;
+  overflow: hidden;
+  flex: none;
+}
+.bs-canvas {
+  position: absolute;
+  left: 0;
+}
+.bs-canvas > *,
+.bs-fade > * {
+  position: absolute;
+}
+
+/* Background «на вылет»: vertical gradient + low glow (Figma ellipse «Glow» 3107×560 at y 1100). */
+.bs-bg {
+  inset: 0;
+  transition: opacity 0.8s ease;
+  background:
+    radial-gradient(60% 34% at 50% 88%, rgba(70, 72, 80, 0.55) 0%, rgba(70, 72, 80, 0) 100%),
+    linear-gradient(180deg, #060608 0%, #0b0b0e 30%, #1a1a1e 62%, #2a2b30 100%);
+}
+.bs-root--female .bs-bg {
+  background:
+    radial-gradient(62% 36% at 50% 88%, rgba(140, 34, 78, 0.6) 0%, rgba(140, 34, 78, 0) 100%),
+    linear-gradient(180deg, #0f050a 0%, #17070f 28%, #300c1d 60%, #521a33 100%);
+}
+.bs-root--idle .bs-bg {
+  background: #000;
+}
+
+.bs-fade {
+  position: absolute;
+  inset: 0;
+  animation: bs-fade-in 0.7s ease both;
+}
+@keyframes bs-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.bs-tick {
+  width: calc(24 * var(--u));
+  height: calc(3 * var(--u));
+  background: var(--red);
+}
+
+.bs-logo {
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-family: var(--wide);
+  font-weight: 900;
+  font-size: calc(30 * var(--u));
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.bs-red {
+  color: var(--red);
+}
+
+.bs-title {
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-family: var(--wide);
+  font-weight: 800;
+  font-size: calc(29 * var(--u));
+  line-height: calc(36 * var(--u));
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.bs-pills {
+  left: calc(1109.5 * var(--u));
+  width: calc(341 * var(--u));
+  height: calc(45 * var(--u));
+  box-sizing: border-box;
+  padding: calc(5 * var(--u));
+  gap: calc(4 * var(--u));
+  display: flex;
+  border-radius: calc(10 * var(--u));
+  background: rgba(20, 20, 23, 0.9);
+  border: calc(1.2 * var(--u)) solid rgba(255, 255, 255, 0.1);
+}
+.bs-pill {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: calc(7 * var(--u));
+  font-family: var(--wide);
+  font-weight: 700;
+  font-size: calc(14 * var(--u));
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.38);
+  transition: background 0.5s ease, color 0.5s ease;
+}
+.bs-pill--on {
+  background: var(--red);
+  color: #fff;
+}
+.bs-pill--off {
+  opacity: 0.4;
+}
+
+.bs-caption {
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-family: var(--sans);
+  font-weight: 400;
+  font-size: calc(18.5 * var(--u));
+  line-height: calc(24 * var(--u));
+  letter-spacing: 0.15em;
+  word-spacing: 0.15em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.62);
+  white-space: nowrap;
+}
+
+.bs-lines {
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.28);
+  stroke-width: 1.65;
+}
+
+.bs-round {
+  text-align: center;
+  font-family: var(--wide);
+  font-weight: 700;
+  font-size: calc(21 * var(--u));
+  line-height: calc(27 * var(--u));
+  color: rgba(255, 255, 255, 0.82);
+}
+.bs-final-label {
+  text-align: center;
+  font-family: var(--wide);
+  font-weight: 900;
+  font-size: calc(28 * var(--u));
+  line-height: calc(35 * var(--u));
+  text-transform: uppercase;
+  color: var(--red);
+}
+
+/* Match cell: two 45.1-high rows, red top edge, dark gradient (neutral on top, red tint below). */
+.bs-cell {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  border-radius: calc(7 * var(--u));
+  border-top: calc(1.65 * var(--u)) solid rgba(255, 96, 116, 0.62);
+  background: linear-gradient(180deg, #221d1e 0%, #261a1b 50%, #2a1315 100%);
+  box-shadow: 0 calc(6 * var(--u)) calc(18 * var(--u)) rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+.bs-root--female .bs-cell {
+  background: linear-gradient(180deg, #23101a 0%, #2a1020 50%, #31101f 100%);
+}
+.bs-cell--next {
+  border: calc(2.2 * var(--u)) dashed rgba(255, 255, 255, 0.85);
+}
+.bs-cell--current {
+  border: calc(2.2 * var(--u)) solid var(--red);
+  box-shadow: 0 0 calc(24 * var(--u)) rgba(230, 35, 58, 0.45);
+}
+
+.bs-row {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  padding: 0 calc(13.2 * var(--u));
+  gap: calc(6 * var(--u));
+  font-family: var(--sans);
+  white-space: nowrap;
+}
+.bs-row + .bs-row {
+  border-top: calc(1.1 * var(--u)) solid rgba(255, 255, 255, 0.07);
+}
+.bs-num {
+  flex: none;
+  width: calc(12 * var(--u));
+  font-size: calc(15 * var(--u));
+  color: rgba(255, 255, 255, 0.55);
+}
+.bs-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: calc(21.5 * var(--u));
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.bs-time {
+  flex: none;
+  font-size: calc(21.5 * var(--u));
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.bs-row--empty .bs-name {
+  color: rgba(255, 255, 255, 0.75);
+}
+.bs-row--lost .bs-name,
+.bs-row--lost .bs-time,
+.bs-row--lost .bs-num {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.bs-tag {
+  height: calc(31.8 * var(--u));
+  box-sizing: border-box;
+  padding: 0 calc(11 * var(--u));
+  display: flex;
+  align-items: center;
+  border-radius: calc(5 * var(--u));
+  background: #2a2a2e;
+  font-family: var(--sans);
+  font-weight: 700;
+  font-size: calc(17 * var(--u));
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.bs-tag--current {
+  background: var(--red);
+}
+
+/* ?guides=1 — Figma «Зоны кропа» for setup on site. */
+.bs-guides {
+  inset: 0;
+  pointer-events: none;
+}
+.bs-guide {
+  position: absolute;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  border: calc(1.5 * var(--u)) dashed;
+  font-family: var(--sans);
+  font-weight: 700;
+  font-size: calc(22 * var(--u));
+}
+.bs-guide span {
+  position: absolute;
+  left: calc(16 * var(--u));
+  top: calc(10 * var(--u));
+}
+.bs-guide--master {
+  color: #f5c518;
+}
+.bs-guide--169 {
+  color: #3ddc84;
+}
+.bs-guide--screen {
+  color: #ff3b55;
+}
