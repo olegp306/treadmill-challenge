@@ -1,5 +1,7 @@
 # Release notes 0.9.0 — 1K Knockout: турнирная сетка на большом экране
 
+Ссылки: [PR #9](https://github.com/olegp306/treadmill-challenge/pull/9) · [релиз v0.9.0](https://github.com/olegp306/treadmill-challenge/releases/tag/v0.9.0) · [изменения v0.8.0…v0.9.0](https://github.com/olegp306/treadmill-challenge/compare/v0.8.0...v0.9.0) · [запуск большого экрана на Windows](deploy-release-ru.md#большой-экран-на-windows)
+
 ### Added
 
 - **Большой экран: турнирная сетка 1K Knockout** по Figma «Бриф Олег» (C2 «сетка зафиксирована», C3 «идёт стадия», заставка с логотипом). Ссылка для иммерсивного экрана: `/leaderboard/screen`. Холст 3840×2304 (5:3), весь контент в зоне «ЭКРАН» 3840×1680; вёрстка векторная, размеры считаются от окна, поэтому на 4K текст и линии резкие.
