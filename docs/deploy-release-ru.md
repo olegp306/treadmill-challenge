@@ -89,6 +89,29 @@ copy C:\Repos\treadmill-challenge\apps\frontend\.env C:\Repos\treadmill-challeng
 
 После этого дать разработчику TD адрес `http://<IP>:3001/knockout` (см. `docs/knockout-touchdesigner-ru.md`).
 
+
+## Большой экран на Windows
+
+Сетка 1K Knockout для иммерсивного экрана открывается по ссылке, отдельно ничего ставить не нужно: её отдаёт тот же фронт, что запускает `start-app.bat` (порт 5173).
+
+| Что | Ссылка |
+|---|---|
+| Большой экран | `http://<IP>:5173/leaderboard/screen` |
+| То же на самом ПК | `http://localhost:5173/leaderboard/screen` |
+| Проверка без пульта | `http://<IP>:5173/leaderboard/screen?demo=1` |
+
+Параметры: `?g=female` / `?g=male` закрепить зачёт, `?crop=screen` если экран — только зона 3840×1680, `?crop=16x9` для трансляции, `?guides=1` показать зоны кропа.
+
+Открыть на весь экран без рамок браузера (на ПК, подключённом к экрану):
+
+```bat
+start msedge --kiosk "http://<IP>:5173/leaderboard/screen" --edge-kiosk-type=fullscreen
+:: или Chrome
+start chrome --kiosk "http://<IP>:5173/leaderboard/screen"
+```
+
+Выйти из киоска: `Alt+F4`. Если экран открывается с другого ПК, при первом запуске `start-app.bat` разрешите Node.js доступ в сеть в окне брандмауэра Windows (или откройте входящий TCP 5173 и 3001). В Windows отключите сон и заставку на ПК экрана. Масштаб Windows (125 %, 150 %) на качество не влияет: страница сама подстраивается под размер окна.
+
 ## 7. Откат
 
 1. Остановить новую версию (`pnpm run dev:stop` в новой папке).
