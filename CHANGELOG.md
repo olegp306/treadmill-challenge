@@ -7,7 +7,7 @@ Format: `[MAJOR.MINOR.PATCH]` — SemVer-ish (see `docs/VERSIONING.md`).
 
 ---
 
-## [Unreleased]
+## [0.9.0] - 2026-12-13
 
 ### Added
 
@@ -17,6 +17,12 @@ Format: `[MAJOR.MINOR.PATCH]` — SemVer-ish (see `docs/VERSIONING.md`).
   - Параметры: `?g=female|male` закрепить зачёт, `?crop=16x9|screen` вписать трансляцию 16:9 или только зону «ЭКРАН», `?guides=1` зоны кропа, `?demo=1|final|idle` демо без пульта.
   - Данные из нового публичного `GET /knockout/api/bracket` (имена и время, без телефонов), опрос раз в 2 с.
 - Шрифт имён: Proxima Nova, если установлена на ПК экрана, иначе Montserrat (`@fontsource/montserrat`), потому что файлы `ProximaNova-*.woff2` в `public/` пока заглушки из Oswald.
+
+### Verification
+
+- `pnpm --filter backend test`: 37/37 (новый тест на `/knockout/api/bracket`).
+- `vite build` фронта проходит.
+- Playwright на живом бэкенде: CSV → жеребьёвка → фиксация → пара сыграна → следующая на старте; скриншоты 2560×1536 и 3840×2304 сверены с Figma.
 
 ## [0.8.0] - 2026-12-12
 
