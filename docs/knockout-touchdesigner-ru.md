@@ -34,6 +34,8 @@ treadmill-challenge, какие есть команды и поля и как п
 | `POST BASE/api/preview` | TD (по желанию) | JPEG кадра `out1` (`Content-Type: image/jpeg`), пульт показывает его справа |
 | `GET  BASE/preview.jpg` | пульт | Последний кадр TD. Если кадров нет больше 10 с, отдаётся макет экрана TD для текущей фазы |
 | `POST BASE/api/action` | только пульт | Команды оператора, заголовок `X-Console-Key` |
+| `GET  BASE/api/bracket` | большой экран, iPad, TD (по желанию) | Публичная сетка обоих зачётов: `scene`, `racesFinished`, `live` («Сейчас бежит»), `champions`. Без телефонов |
+| `GET  BASE/api/order` | iPad, сайт, TD (по желанию) | Публичная очередь пар текущей стадии и `finale`, `racesFinished`, `eventMode` |
 
 Если на бэкенде задан `TD_CALLBACK_TOKEN`, запросы `run-result` и `preview` от TD должны нести заголовок `X-TD-Token`,
 как и штатный callback.
@@ -87,6 +89,11 @@ treadmill-challenge, какие есть команды и поля и как п
 | `overlay` | `grid`, когда оператор вывел сетку поверх кадра |
 | `runner1Id`, `runner1`, `runner1TimeMs` | Первый в паре: ID, «Имя Фамилия», время в мс |
 | `runner2Id`, `runner2`, `runner2TimeMs` | Второй в паре |
+| `finale` | Сцена финала мероприятия: пусто, `winner-male`, `winner-female`, `end` (с 0.10.0) |
+| `eventMode` | `live` во время турнира, `final` после «Idle завершения ивента» (с 0.10.0) |
+| `racesFinished` | `1`, когда все пары обоих зачётов завершены, иначе `0` (с 0.10.0) |
+| `championMaleId`, `championMale`, `championMaleTimeMs` | Победитель среди мужчин после мужского финала (иначе пусто) |
+| `championFemaleId`, `championFemale`, `championFemaleTimeMs` | Победительница среди женщин после женского финала |
 
 Полный снимок `BASE/api/state` содержит ещё `roster` (участники с полями `id, first, last, g, status`), `matches`
 (все пары с полями `people`, `times`, `dns`, `done`, `winner`, `available`), `countdown` (15 или 30 с) и `since`
@@ -153,6 +160,28 @@ treadmill-challenge, какие есть команды и поля и как п
     доступно после финала этого пола); `end` включает idle завершения ивента (фаза `end`, только когда все пары завершены);
     `null` возвращает обычный режим. В `/api/state`, `/api/contest`, `/api/order` есть `finale`, `racesFinished`
     (все пары завершены, виджет очереди скрывается) и `eventMode` (`final` после `end`, иначе `live`) для iPad и веб-лидерборда.
+
+### Финал мероприятия: что делать в TD (с 0.10.0)
+
+В конце мероприятия оператор нажимает в карточке пульта «Финал мероприятия» одну из трёх кнопок. TD достаточно
+опрашивать `BASE/api/td` (или `BASE/api/state`) как обычно и смотреть на `finale`:
+
+| Кнопка на пульте | `state` | `finale` | `eventMode` | Что показать в TD |
+|---|---|---|---|---|
+| «Победитель среди мужчин» | `podium` | `winner-male` | `live` | Сцена победителя зачёта, `division = male`; имя и время в `championMale*` (или `runner1/2` финала) |
+| «Победительница среди женщин» | `podium` | `winner-female` | `live` | То же для женщин, `division = female`, поля `championFemale*` |
+| «Idle завершения ивента» | `end` | `end` | `final` | Заставки завершения ивента (зацикленные), можно с обоими чемпионами |
+
+Кнопки можно нажимать в любом порядке и повторно; переход между сценами меняет `revision`, OSC-уведомление
+`/treadmill/contestChanged` приходит как при любом другом изменении. «Новый турнир» или «Начать заново» сбрасывают
+`finale` в пусто и `eventMode` в `live`. Большой экран, iPad (`/leaderboard/knockout`) и сайт (`/knockout`) переключаются
+по тем же полям сами, TD для этого ничего делать не нужно.
+
+Пример проверки:
+
+```bash
+curl -s "$BASE/api/td" | node -pe 'const t=JSON.parse(require("fs").readFileSync(0)); [t.state,t.finale,t.eventMode,t.championMale,t.championFemale].join(" | ")'
+```
 
 ### Поздние финиши
 

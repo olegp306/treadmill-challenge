@@ -156,7 +156,21 @@ export function tdTable(v: View, consoleURL: string): Record<string, string | nu
     activeParticipantId: v.activeParticipantId,
     nextParticipantId: v.nextParticipantId,
     overlay: v.overlay,
+    // Event finale (console «Финал мероприятия»): '' | winner-male | winner-female | end.
+    finale: v.finale ?? '',
+    eventMode: v.eventMode,
+    racesFinished: v.racesFinished ? 1 : 0,
   };
+  // Champions of each division once its final is done (for the winner / end scenes).
+  for (const g of engine.GENDERS) {
+    const final = v.matches.find((x) => x.g === g && x.stage === '2' && x.done);
+    const key = g === 'male' ? 'championMale' : 'championFemale';
+    const p = final?.winner ? people.get(final.winner) : undefined;
+    const i = final && final.winner ? final.people.indexOf(final.winner) : -1;
+    rows[`${key}Id`] = final?.winner ?? '';
+    rows[key] = p ? `${p.first} ${p.last}`.trim() : '';
+    rows[`${key}TimeMs`] = final && i >= 0 ? final.times[i] : '';
+  }
   if (m) {
     m.people.forEach((pid, i) => {
       const prefix = `runner${i + 1}`;

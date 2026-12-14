@@ -639,7 +639,17 @@ test('event finale: winner М / winner Ж after each final, event-end idle after
   assert.equal(v.phase, 'end');
   assert.equal(v.finale, 'end');
   assert.equal(contestView(v).finale, 'end');
+  const td = tdTable(v, '');
+  assert.equal(td.finale, 'end');
+  assert.equal(td.eventMode, 'final');
+  assert.equal(td.racesFinished, 1);
+  const finalM = v.matches.find((m) => m.g === 'male' && m.stage === '2')!;
+  assert.equal(td.championMaleId, finalM.winner);
+  assert.equal(td.championMaleTimeMs, finalM.times[finalM.people.indexOf(finalM.winner!)]);
+  assert.ok(String(td.championFemale).length > 0);
   v = act(svc, 'finale', { scene: 'winner-male' });
+  assert.equal(tdTable(v, '').division, 'male');
+  assert.equal(tdTable(v, '').eventMode, 'live');
   assert.equal(v.finale, 'winner-male');
   act(svc, 'finale', { scene: 'end' });
   v = act(svc, 'new');
