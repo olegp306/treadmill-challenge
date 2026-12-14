@@ -561,11 +561,22 @@ test('public bracket for the big screen: both divisions, next per division, time
   assert.equal(b.board, 'male', 'the running pair’s division is shown');
   assert.equal(men().stages[0].matches[0].status, 'current');
   assert.equal(men().subtitle, '1/8 финала / Мужчины / пара 1 из 8');
+  assert.equal(b.live?.label, 'Мужчины / 1/8 / пара 1');
+  assert.deepEqual(b.live?.runners.map((r) => [r.state, r.caption]), [
+    ['start', 'На старте'],
+    ['waiting', 'Бежит вторым'],
+  ]);
+  assert.equal(b.live?.next?.label, 'Женщины / 1/8 / пара 1', 'next pair of the shared М/Ж queue');
 
   svc.state.phase = 'countdown';
   const v = expireCountdown(svc);
+  assert.equal(bracketView(v).live?.runners[0].caption, 'Бежит сейчас');
   svc.runResult({ runSessionId: v.attempt, resultTime: 261.4, distance: 1000 });
   act(svc, 'result');
+  assert.deepEqual(
+    bracketView(svc.read()).live?.runners.map((r) => [r.caption, r.time]),
+    [['Финишировал первым', '4:21'], ['Бежит вторым', null]]
+  );
   act(svc, 'start');
   const v2 = expireCountdown(svc);
   svc.runResult({ runSessionId: v2.attempt, resultTime: 275, distance: 1000 });
@@ -580,4 +591,14 @@ test('public bracket for the big screen: both divisions, next per division, time
   assert.equal(men().stages[1].matches[0].runners[0].lastName, first.runners[0].lastName, 'winner advances to 1/4');
   assert.equal(men().stages[0].matches[1].status, 'next');
   assert.equal(men().subtitle, '1/8 финала / Мужчины / пара 2 из 8');
+  assert.equal(b.live?.done, true, 'the finished pair stays in the widget until the operator moves on');
+  assert.equal(b.live?.runners[0].caption, 'Победил в паре');
+  act(svc, 'standby');
+  assert.equal(bracketView(svc.read()).live, null, 'no widget between pairs');
+  assert.equal(bracketView(svc.read()).scene, null);
+  (svc.state as unknown as { finale: string }).finale = 'winner-female';
+  b = bracketView(svc.read());
+  assert.equal(b.scene, 'winner-female');
+  assert.equal(b.board, 'female');
+  assert.equal(b.live, null);
 });

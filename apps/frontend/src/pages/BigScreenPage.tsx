@@ -11,7 +11,8 @@ import { demoBracket, useKnockoutBracket, type Gender } from '../features/big-sc
  *   ?g=female | ?g=male        pin one division (default: follows the console / TD Ж↔М alternation)
  *   ?crop=16x9 | ?crop=screen  fit the 16:9 broadcast or only the red «ЭКРАН» zone (default: whole 5:3 master)
  *   ?guides=1                  show the Figma crop zones
- *   ?demo=1 | final | idle     demo data without the console
+ *   ?demo=1 | live | final | winner-male | winner-female | end | idle   demo data without the console
+ *   ?logo=0 | ?logo=1          hide / show «AMAZING RED» (also: three quick taps on it, remembered on this display)
  */
 export default function BigScreenPage() {
   const [params] = useSearchParams();
@@ -31,8 +32,8 @@ export default function BigScreenPage() {
     return () => clearInterval(t);
   }, [demo]);
   const bracket = useMemo(
-    () => (demo ? demoBracket(demo, tick % 2 ? 'male' : 'female') : live),
-    [demo, tick, live]
+    () => (demo ? demoBracket(demo, pinned ?? (tick % 2 ? 'male' : 'female')) : live),
+    [demo, tick, live, pinned]
   );
 
   useEffect(() => {

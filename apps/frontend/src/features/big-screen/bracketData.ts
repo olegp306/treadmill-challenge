@@ -19,12 +19,34 @@ export type BracketDivision = {
   champion: { firstName: string; lastName: string } | null;
   stages: BracketStage[];
 };
+export type Person = { firstName: string | null; lastName: string | null };
+export type QueueLine = { gender: Gender; label: string; runners: (Person | null)[] };
+export type LiveRunner = Person & {
+  state: 'waiting' | 'start' | 'running' | 'finished' | 'dns';
+  caption: string;
+  time: string | null;
+  winner: boolean;
+};
+/** «Сейчас бежит» widget: the called pair, hidden between pairs and once the races are over. */
+export type LivePair = { gender: Gender; label: string; done: boolean; runners: LiveRunner[]; next: QueueLine | null };
+export type Champion = {
+  gender: Gender;
+  label: string;
+  winner: Person & { time: string | null };
+  second: (Person & { time: string | null }) | null;
+};
+/** End-of-event scenes switched from the console. */
+export type Scene = 'winner-male' | 'winner-female' | 'end' | null;
 export type Bracket = {
   revision: number;
   locked: boolean;
   phase: string;
   board: Gender;
   boardInterval: number;
+  scene?: Scene;
+  racesFinished?: boolean;
+  live?: LivePair | null;
+  champions?: Champion[];
   divisions: BracketDivision[];
 };
 
@@ -41,7 +63,7 @@ export function useKnockoutBracket(pollMs = 2000, enabled = true): Bracket | nul
         const r = await fetch(BRACKET_URL, { cache: 'no-store' });
         if (!r.ok) return;
         const v = (await r.json()) as Bracket;
-        if (alive) setData((prev) => (prev && prev.revision === v.revision && prev.board === v.board ? prev : v));
+        if (alive) setData(v);
       } catch {
         /* console offline: keep the last snapshot */
       }
@@ -74,7 +96,7 @@ const runner = (lastName: string | null, time: string | null = null): BracketRun
 });
 const empty = (): BracketRunner[] => [runner(null), runner(null)];
 
-function demoDivision(gender: Gender, mode: 'fixed' | 'progress' | 'final'): BracketDivision {
+function demoDivision(gender: Gender, mode: 'fixed' | 'progress' | 'live' | 'final' | 'final-live'): BracketDivision {
   const names = gender === 'female' ? WOMEN : MEN;
   const r16: BracketMatch[] = Array.from({ length: 8 }, (_, i) => ({
     id: `${gender}-16-${i + 1}`,
@@ -100,13 +122,19 @@ function demoDivision(gender: Gender, mode: 'fixed' | 'progress' | 'final'): Bra
   let champion: BracketDivision['champion'] = null;
   if (mode === 'fixed') {
     r16[0].status = 'next';
-  } else if (mode === 'progress') {
+  } else if (mode === 'progress' || mode === 'live') {
     Object.assign(r16[0], { done: true, status: 'done', winnerIndex: 0 });
     r16[0].runners = [runner(names[0], '4:21'), runner(names[1], '4:35')];
     Object.assign(r16[1], { done: true, status: 'done', winnerIndex: 1 });
     r16[1].runners = [runner(names[2], '4:18'), runner(names[3], '4:12')];
     r8[0].runners = [runner(names[0]), runner(names[3])];
-    r16[2].status = 'next';
+    if (mode === 'live') {
+      r16[2].status = 'current';
+      r16[2].runners = [runner(names[4], '4:21'), runner(names[5])];
+      r16[3].status = 'next';
+    } else {
+      r16[2].status = 'next';
+    }
     subtitle = `1/8 финала / ${gender === 'female' ? 'Женщины' : 'Мужчины'} / пара 3 из 8`;
   } else {
     const times = ['4:02', '4:11', '3:58', '4:20', '4:05', '4:15', '4:09', '4:01'];
@@ -122,10 +150,26 @@ function demoDivision(gender: Gender, mode: 'fixed' | 'progress' | 'final'): Bra
       Object.assign(m, { done: true, status: 'done', winnerIndex: 0 });
       m.runners = [runner(names[8 * i], '3:57'), runner(names[8 * i + 4], '4:03')];
     });
+    if (mode === 'final-live') {
+      Object.assign(r2[0], { status: 'current' });
+      r2[0].runners = [{ ...full(gender, 0, names[0]), time: '4:20' }, { ...full(gender, 1, names[8]), time: null }];
+      return {
+        gender,
+        label: gender === 'female' ? 'Женщины' : 'Мужчины',
+        subtitle: `Финал / ${gender === 'female' ? 'Женщины' : 'Мужчины'}`,
+        champion: null,
+        stages: [
+          { stage: '16', label: '1/8 финала', matches: r16 },
+          { stage: '8', label: '1/4 финала', matches: r8 },
+          { stage: '4', label: '1/2 финала', matches: r4 },
+          { stage: '2', label: 'Финал', matches: r2 },
+        ],
+      };
+    }
     Object.assign(r2[0], { done: true, status: 'done', winnerIndex: 0 });
-    r2[0].runners = [runner(names[0], '3:54'), runner(names[8], '3:59')];
-    champion = { firstName: 'Имя', lastName: names[0] };
-    subtitle = `${gender === 'female' ? 'Женщины' : 'Мужчины'} / победитель — Имя ${names[0]}`;
+    r2[0].runners = [{ ...full(gender, 0, names[0]), time: '3:54' }, { ...full(gender, 1, names[8]), time: '3:59' }];
+    champion = { firstName: FIRST[gender][0], lastName: names[0] };
+    subtitle = `${gender === 'female' ? 'Женщины' : 'Мужчины'} / победитель — ${FIRST[gender][0]} ${names[0]}`;
   }
   return {
     gender,
@@ -141,19 +185,59 @@ function demoDivision(gender: Gender, mode: 'fixed' | 'progress' | 'final'): Bra
   };
 }
 
-/** `?demo=1` → Figma C2 (women, bracket fixed) and C3 (men, pair 3 next); `?demo=final` → champions. */
+const FIRST: Record<Gender, string[]> = {
+  female: ['Елена', 'Мария', 'Анна', 'Ольга'],
+  male: ['Игорь', 'Дмитрий', 'Алексей', 'Павел'],
+};
+const full = (g: Gender, k: number, last: string): Person => ({ firstName: FIRST[g][k % 4], lastName: last });
+
+/**
+ * Demo data (no console): `1` Figma C2/C3, `live` pair 3 on the treadmill with the «Сейчас бежит» widget,
+ * `final` all races over, `winner-male` / `winner-female` / `end` the finale scenes, `idle` the logo only.
+ */
 export function demoBracket(kind: string, board: Gender): Bracket {
   if (kind === 'idle') return { revision: 0, locked: false, phase: 'draft', board, boardInterval: 10, divisions: [] };
-  const final = kind === 'final';
+  const finalLive = kind === 'final-live';
+  const over = kind === 'final' || kind === 'end' || kind.startsWith('winner');
+  const isLive = kind === 'live' || finalLive;
+  const scene: Scene = kind === 'end' || kind === 'winner-male' || kind === 'winner-female' ? kind : null;
+  const champions: Champion[] = (['female', 'male'] as Gender[]).map((g) => {
+    const n = g === 'female' ? WOMEN : MEN;
+    return {
+      gender: g,
+      label: g === 'female' ? 'Женщины' : 'Мужчины',
+      winner: { ...full(g, 0, n[0]), time: '3:54' },
+      second: { ...full(g, 1, n[8]), time: '3:59' },
+    };
+  });
   return {
     revision: 1,
     locked: true,
-    phase: 'standby',
-    board,
+    phase: isLive ? 'running' : 'standby',
+    board: scene === 'winner-male' ? 'male' : scene === 'winner-female' ? 'female' : board,
     boardInterval: 10,
+    scene,
+    racesFinished: over,
+    champions: over ? champions : [],
+    live: isLive
+      ? {
+          gender: board,
+          label: `${board === 'female' ? 'Женщины' : 'Мужчины'} / ${finalLive ? 'финал' : '1/8 / пара 3'}`,
+          done: false,
+          runners: [
+            { ...full(board, 0, (board === 'female' ? WOMEN : MEN)[finalLive ? 0 : 4]), state: 'finished', caption: board === 'female' ? 'Финишировала первой' : 'Финишировал первым', time: finalLive ? '4:20' : '4:21', winner: false },
+            { ...full(board, 1, (board === 'female' ? WOMEN : MEN)[finalLive ? 8 : 5]), state: 'running', caption: 'Бежит сейчас', time: null, winner: false },
+          ],
+          next: finalLive ? null : {
+            gender: board === 'female' ? 'male' : 'female',
+            label: `${board === 'female' ? 'Мужчины' : 'Женщины'} / 1/8 / пара 3`,
+            runners: [full(board === 'female' ? 'male' : 'female', 0, (board === 'female' ? MEN : WOMEN)[4]), full(board === 'female' ? 'male' : 'female', 1, (board === 'female' ? MEN : WOMEN)[5])],
+          },
+        }
+      : null,
     divisions: [
-      demoDivision('female', final ? 'final' : 'fixed'),
-      demoDivision('male', final ? 'final' : 'progress'),
+      demoDivision('female', finalLive ? 'final-live' : over ? 'final' : isLive ? 'live' : 'fixed'),
+      demoDivision('male', finalLive ? 'final-live' : over ? 'final' : isLive ? 'live' : 'progress'),
     ],
   };
 }
