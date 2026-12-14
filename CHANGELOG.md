@@ -7,6 +7,13 @@ Format: `[MAJOR.MINOR.PATCH]` — SemVer-ish (see `docs/VERSIONING.md`).
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **Дашборд 1K Knockout для iPad** `/leaderboard/knockout` по Figma «Бриф Олег»: рабочий режим (вкладки Ж / М / Очередь, степпер стадий, виджет «Сейчас бежит» для мужских и женских пар, очередь пар с ориентировочным временем) и финальный режим (только сетки М/Ж с автопереключением). Режим переключается сам по `eventMode` с пульта (кнопка «Idle завершения ивента»), вручную — `?mode=final|live`. Описание: [docs/knockout-dashboard-ru.md](docs/knockout-dashboard-ru.md).
+- **Тот же дашборд на публичном сайте** `/knockout` (без «На главную»). Данные через новый прокси remote-backend `GET /api/remote/knockout/bracket|order` (кэш 2 с, при недоступности магазина отдаётся последний снимок).
+
 ## [0.9.0] - 2026-12-13
 
 Ссылки: [PR #9](https://github.com/olegp306/treadmill-challenge/pull/9) · [релиз v0.9.0](https://github.com/olegp306/treadmill-challenge/releases/tag/v0.9.0) · [изменения v0.8.0…v0.9.0](https://github.com/olegp306/treadmill-challenge/compare/v0.8.0...v0.9.0) · [запуск большого экрана на Windows](docs/deploy-release-ru.md#большой-экран-на-windows)
