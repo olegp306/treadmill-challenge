@@ -21,6 +21,10 @@ export type KnockoutOrder = {
   stage: string | null;
   stageLabel: string | null;
   pairs: KnockoutOrderPair[];
+  /** Console «Idle завершения ивента» (`cmd: 'finale', scene: 'end'`) → 'final'. Absent on older backends. */
+  eventMode?: 'live' | 'final';
+  /** All matches are done (the queue disappears). */
+  racesFinished?: boolean;
 };
 
 const ORDER_URL = '/knockout/api/order';

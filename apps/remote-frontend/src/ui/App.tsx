@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { CssBaseline, ThemeProvider, createTheme } from '@mui/material';
 import RemoteLeaderboardLandingPage from '../pages/RemoteLeaderboardLandingPage';
 import RemoteLeaderboardPage from '../pages/RemoteLeaderboardPage';
+import RemoteKnockoutPage from '../pages/RemoteKnockoutPage';
 import { LoginScreen } from './LoginScreen';
 import { RemoteAdminShell } from './RemoteAdminShell';
 
@@ -31,6 +32,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<RemoteLeaderboardLandingPage />} />
         <Route path="/leaderboard" element={<RemoteLeaderboardPage />} />
+        <Route path="/knockout" element={<RemoteKnockoutPage />} />
         <Route path="/leaderboard2" element={<RemoteLeaderboardLandingPage />} />
         <Route path="/liderboard2" element={<RemoteLeaderboardLandingPage />} />
         <Route path="/admin" element={<RemoteAdminGate />} />

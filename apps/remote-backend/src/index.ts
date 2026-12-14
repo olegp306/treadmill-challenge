@@ -4,6 +4,7 @@ import { backupImportFileTooLargeMessage, parseBackupImportMaxBytes, resolveFast
 import { registerRemoteAdminRoutes } from './routes/remoteAdmin.js';
 import { registerRemoteSystemRoutes } from './routes/remoteSystem.js';
 import { registerPublicLeaderboardRoutes } from './routes/publicLeaderboard.js';
+import { registerPublicKnockoutRoutes } from './routes/publicKnockout.js';
 import { registerMonitoringIngestRoutes } from './routes/monitoringIngest.js';
 import { registerTelegramBotRoutes } from './telegram/telegramBot.js';
 import { startBackupMirrorScheduler } from './services/backupMirrorScheduler.js';
@@ -42,6 +43,7 @@ async function main(): Promise<void> {
   await registerRemoteAdminRoutes(app);
   await registerRemoteSystemRoutes(app);
   await registerPublicLeaderboardRoutes(app);
+  await registerPublicKnockoutRoutes(app);
   await registerMonitoringIngestRoutes(app);
   await registerTelegramBotRoutes(app);
 
