@@ -602,3 +602,47 @@ test('public bracket for the big screen: both divisions, next per division, time
   assert.equal(b.board, 'female');
   assert.equal(b.live, null);
 });
+
+test('event finale: winner М / winner Ж after each final, event-end idle after all races; cleared by new tournament', () => {
+  const svc = new KnockoutService(null);
+  const rows = ['Фамилия;Имя;Пол'];
+  for (let i = 1; i <= 16; i++) rows.push(`М${i};И;М`, `Ж${i};И;Ж`);
+  act(svc, 'csv', { csv: rows.join('\n') });
+  act(svc, 'draw', { countdown: 5 });
+  act(svc, 'lock');
+  assert.throws(() => act(svc, 'finale', { scene: 'winner-male' }), /мужчин/);
+  let guard = 0;
+  while (guard++ < 40) {
+    const v = svc.read();
+    if (!v.matches.some((m) => m.available && !m.done)) break;
+    if (v.phase === 'winner' && v.matches.find((m) => m.id === v.current)!.stage !== '2') act(svc, 'close_pair');
+    act(svc, 'call');
+    runPair(svc, 200 + guard, 300);
+    // after the men's final (women's still pending) the men's winner scene is available
+    const cur = svc.read().matches.find((m) => m.id === svc.state.current)!;
+    if (cur.stage === '2' && cur.g === 'male') {
+      assert.equal(svc.read().racesFinished, false);
+      assert.throws(() => act(svc, 'finale', { scene: 'end' }), /пары/);
+      const w = act(svc, 'finale', { scene: 'winner-male' });
+      assert.equal(w.phase, 'podium');
+      assert.equal(w.finale, 'winner-male');
+      assert.equal(orderView(w).finale, 'winner-male');
+    }
+  }
+  let v = svc.read();
+  assert.equal(v.racesFinished, true);
+  assert.equal(orderView(v).racesFinished, true);
+  v = act(svc, 'finale', { scene: 'winner-female' });
+  assert.equal(v.finale, 'winner-female');
+  assert.equal(v.matches.find((m) => m.id === v.current)!.g, 'female');
+  v = act(svc, 'finale', { scene: 'end' });
+  assert.equal(v.phase, 'end');
+  assert.equal(v.finale, 'end');
+  assert.equal(contestView(v).finale, 'end');
+  v = act(svc, 'finale', { scene: 'winner-male' });
+  assert.equal(v.finale, 'winner-male');
+  act(svc, 'finale', { scene: 'end' });
+  v = act(svc, 'new');
+  assert.equal(v.finale, null);
+  assert.equal(v.racesFinished, false);
+});
