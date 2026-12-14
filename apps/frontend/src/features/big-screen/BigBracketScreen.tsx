@@ -90,25 +90,21 @@ const ROUND_LABELS: { text: string; stage: '16' | '8' | '4'; side: Side }[] = [
 /** HUD side ticks every 146 px (Figma «HUD | боковые риски»), clipped to the screen zone. */
 const TICKS = [55, 201, 347, 493, 639, 785, 931, 1077].map((y) => y + SCREEN_Y);
 
-function runnerLabel(r: BracketMatch['runners'][number], wide: boolean): string {
-  if (!r.lastName) return '–';
-  return wide && r.firstName ? `${r.firstName} ${r.lastName}` : r.lastName;
+/** Figma: the bracket shows surnames only (full names live in the «Сейчас бежит» widget). */
+function runnerLabel(r: BracketMatch['runners'][number]): string {
+  return r.lastName || '–';
 }
 
 /**
- * Name + time share one size per row: 21.5 (Figma) when they fit, smaller in the narrow 1/4 and 1/2 cells
- * so long surnames and times are both shown in full (no «КУЗНЕЦ…»).
+ * Figma lays times out only in the wide cells (1/8 — 264, final — 396). The 1/4 (187) and 1/2 (165) cells
+ * hold «№ ФАМИЛИЯ» alone at the same 21.5 size, so long surnames never shrink or jump.
  */
-function rowFont(name: string, time: string | null, cellW: number): CSSProperties {
-  const room = cellW - 2 * 13.2 - 18 - (time ? 8 : 0);
-  const ems = 0.86 * name.length + (time ? 0.66 * time.length : 0);
-  return { fontSize: u(Math.max(12, Math.min(21.5, room / Math.max(1, ems)))) };
-}
+const showsTime = (w: number) => w >= 264;
 
 function Cell({ match, stage, champion }: { match: BracketMatch; stage: '16' | '8' | '4' | '2'; champion?: boolean }) {
   const { box } = boxFor(stage, match.number);
   const crowned = champion && stage === '2' && match.done;
-  const wide = stage === '2';
+  const timed = showsTime(box.w);
   const tag = match.status === 'current' ? 'Сейчас' : match.status === 'next' ? 'Далее' : null;
   return (
     <>
@@ -132,14 +128,8 @@ function Cell({ match, stage, champion }: { match: BracketMatch; stage: '16' | '
           return (
             <div key={i} className={`bs-row${lost ? ' bs-row--lost' : ''}${won ? ' bs-row--won' : ''}${r.lastName ? '' : ' bs-row--empty'}`}>
               <span className="bs-num">{i + 1}</span>
-              <span className="bs-name" style={rowFont(runnerLabel(r, wide), r.time, box.w)}>
-                {runnerLabel(r, wide)}
-              </span>
-              {r.time ? (
-                <span className="bs-time" style={rowFont(runnerLabel(r, wide), r.time, box.w)}>
-                  {r.time}
-                </span>
-              ) : null}
+              <span className="bs-name">{runnerLabel(r)}</span>
+              {timed && r.time ? <span className="bs-time">{r.time}</span> : null}
             </div>
           );
         })}
