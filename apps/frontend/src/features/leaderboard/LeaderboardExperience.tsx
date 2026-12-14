@@ -145,8 +145,10 @@ export function LeaderboardExperience({
   /** Switch: regular leaderboards or the 1K Knockout running order (`?view=order` opens it directly). */
   const [view, setView] = useState<'board' | 'order'>(() => (searchParams.get('view') === 'order' ? 'order' : 'board'));
   const knockoutOrder = useKnockoutOrder();
-  const hasKnockoutOrder = (knockoutOrder?.pairs.length ?? 0) > 0;
-  const showOrder = view === 'order';
+  // After all races (or the event-end idle) the queue disappears; the leaderboards stay.
+  const knockoutOver = Boolean(knockoutOrder?.racesFinished || knockoutOrder?.finale === 'end');
+  const hasKnockoutOrder = (knockoutOrder?.pairs.length ?? 0) > 0 && !knockoutOver;
+  const showOrder = view === 'order' && !knockoutOver;
   const [slides, setSlides] = useState<SlideState[]>(() =>
     Array.from({ length: 6 }, () => emptySlide())
   );

@@ -31,6 +31,9 @@ export type Phase =
 /** Slot source: participant, winner of match, loser of match. */
 export type Ref = ['p' | 'w' | 'l', string];
 
+export type Finale = 'winner-male' | 'winner-female' | 'end';
+export const FINALES: Finale[] = ['winner-male', 'winner-female', 'end'];
+
 export interface Person {
   id: string;
   first: string;
@@ -65,6 +68,11 @@ export interface State {
   attempt: string | null;
   since: number;
   previous: Phase | null;
+  /**
+   * Extension (brief 14.12): end-of-event scene chosen by the operator. 'winner-male' / 'winner-female' show that
+   * division's champion (phase 'podium'), 'end' is the event-end idle (phase 'end'); null — normal flow.
+   */
+  finale?: Finale | null;
   countdown: number;
   bronze: boolean;
   /** Extension: «Показать победителя» after the 2nd runner — the compare screen stays COMPARE_SECONDS, then winner. */
@@ -96,6 +104,10 @@ export interface View extends Omit<State, 'matches'> {
   /** Extension: which division's bracket/leaderboard TD shows now. In standby it alternates every `boardInterval` s. */
   board: Gender;
   boardInterval: number;
+  /** Extension: every match is done — queue widgets disappear (brief 14.12). */
+  racesFinished: boolean;
+  /** Extension for iPad / web dashboards: 'final' after «Idle завершения ивента» (finale 'end'), else 'live'. */
+  eventMode: 'live' | 'final';
 }
 
 export const ROUND: Record<string, string> = { '16': '1/8 финала', '8': '1/4 финала', '4': 'Полуфинал', '2': 'Финал' };
@@ -211,6 +223,7 @@ export function match(s: { matches: Match[] }, mid: string | null | undefined): 
 
 function flow(s: State, phase: Phase): void {
   if (phase !== 'compare') s.autoWinner = false;
+  if (!['podium', 'end', 'standby'].includes(phase)) s.finale = null;
   s.phase = phase;
   s.since = now();
   s.overlay = null;
@@ -463,7 +476,7 @@ export function action(s: State, cmd: string, d: ActionData): void {
     const revision = s.rev;
     const keep = { treadmill: s.treadmill, tournamentId: s.tournamentId };
     const settings = cmd === 'reset_bracket' ? { countdown: s.countdown } : {};
-    Object.assign(s, initial(roster), settings, keep, { rev: revision, accepted: {}, overlay: null });
+    Object.assign(s, initial(roster), settings, keep, { rev: revision, accepted: {}, overlay: null, finale: null });
   } else if (['add', 'csv', 'status', 'sub_roster'].includes(cmd)) {
     require(!s.locked, 'Список уже зафиксирован.');
     if (cmd === 'add') roster.push(person(d.first, d.last, d.g, d.status ?? 'ready', null, d.phone));
@@ -656,7 +669,28 @@ export function action(s: State, cmd: string, d: ActionData): void {
     flow(s, 'podium');
   } else if (cmd === 'end') {
     require((ph === 'winner' || ph === 'podium') && !group(s).length, 'Остались пары.');
+    s.finale = 'end';
     flow(s, 'end');
+  } else if (cmd === 'finale') {
+    // Extension (brief 14.12): «Победитель среди мужчин / женщин», «Idle завершения ивента».
+    const scene = d.scene == null ? null : String(d.scene);
+    require(scene === null || FINALES.includes(scene as Finale), 'Неизвестная сцена финала.');
+    require(!['prepare', 'countdown', 'running', 'finish', 'compare', 'ko'].includes(ph), 'Дождитесь окончания забега.');
+    if (scene === 'winner-male' || scene === 'winner-female') {
+      const g: Gender = scene === 'winner-male' ? 'male' : 'female';
+      const final = s.matches.find((x) => x.g === g && x.stage === '2');
+      require(final?.done, g === 'male' ? 'Финал у мужчин ещё не завершён.' : 'Финал у женщин ещё не завершён.');
+      s.current = final.id;
+      s.slot = 0;
+      s.finale = scene;
+      flow(s, 'podium');
+    } else if (scene === 'end') {
+      require(s.matches.length && s.matches.every((x) => x.done), 'Остались незавершённые пары.');
+      s.finale = 'end';
+      flow(s, 'end');
+    } else {
+      s.finale = null;
+    }
   } else if (cmd === 'treadmill') {
     // Extension: operator toggle "send start to the treadmill" (OSC /treadmill/runSession).
     s.treadmill = Boolean(d.on);
@@ -698,6 +732,9 @@ export function view(s: State): View {
   const base = rotating || !current ? 0 : QUEUE_GENDERS.indexOf(current.g);
   const turns = rotating && BOARD_SECONDS ? Math.floor((now() - s.since) / BOARD_SECONDS) : 0;
   v.board = QUEUE_GENDERS[(base + turns + flip) % 2];
+  v.finale = s.finale ?? null;
+  v.racesFinished = s.matches.length > 0 && s.matches.every((m) => m.done);
+  v.eventMode = v.finale === 'end' ? 'final' : 'live';
   v.boardInterval = BOARD_SECONDS;
   v.activeParticipantId = null;
   v.nextParticipantId = null;

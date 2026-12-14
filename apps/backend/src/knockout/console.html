@@ -7,7 +7,7 @@
 const $=id=>document.getElementById(id), key='__SESSION_KEY__', BASE='__BASE_PATH__';
 let menu='', s, tab='roster',filter='all',stage='',selected='',pending=false,lastPicture='',initialized=false;
 const divs={male:'Мужчины',female:'Женщины',all:'Все'}, stages={pre:'Предварительные',16:'1/8 финала',8:'1/4 финала',4:'Полуфинал',bronze:'За 3 место',2:'Финал'},statuses={ready:'Готов',out:'Не готов'};
-const phases={registration:'Ожидание участников',draft:'Жеребьёвка',queue:'Сетка зафиксирована',ready:'На старт',countdown:'Отсчёт',running:'Забег в эфире',finish:'Финиш',first:'Между забегами',compare:'Сравнение результатов',winner:'Итог пары',standby:'Режим ожидания',podium:'Пьедестал зачёта',end:'Чемпионы турнира'};
+const phases={registration:'Ожидание участников',draft:'Жеребьёвка',queue:'Сетка зафиксирована',ready:'На старт',countdown:'Отсчёт',running:'Забег в эфире',finish:'Финиш',first:'Между забегами',compare:'Сравнение результатов',winner:'Итог пары',standby:'Режим ожидания',podium:'Победитель зачёта',end:'Завершение ивента'};
 phases.prepare='Подготовка к старту'; phases.ko='K.O. · исход пары';
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const btn=(a,t,cl='',attrs='')=>'<button type="button" class="'+cl+'" data-a="'+a+'" '+attrs+'>'+esc(t)+'</button>';
@@ -56,13 +56,14 @@ if(['prepare','countdown','running','finish'].includes(ph))actions.push(btn('abo
 if(['countdown','running','finish','first','compare'].includes(ph))actions.push(btn('restart','Перезапустить забег','danger'));
 if(['ready','prepare','countdown','running','finish','first','compare','ko'].includes(ph))actions.push(btn('cancel_pair','Отменить забеги пары','danger'));
 if(ph==='winner'&&m.stage!=='2')actions.push(btn('close_pair','Завершить забег пары','main'));
-if(ph==='winner'&&m.stage==='2')actions.push(btn('podium','Показать пьедестал',next?'':'main'));
-if(['winner','podium'].includes(ph)&&!next)actions.push(btn('end','Показать чемпионов турнира','main'));
+
+
 if(['queue','ready','first','compare','winner','podium'].includes(ph))actions.push(btn('grid',s.overlay?'Вернуть перебивку':'Показать сетку'));
 if(ph==='end')actions.push(btn('new','Новый турнир'));
 if(s.matches.length&&ph!=='end')actions.push(btn('reset_bracket','Начать заново (к участникам)','danger'));
 if(['queue','winner','podium','end','ready'].includes(ph)&&!closing)actions.push(btn('standby','Режим ожидания (Idle)'));
-return html+'<div class="foot">'+actions.join('')+'</div>'+queue()}
+return html+finaleCard()+'<div class="foot">'+actions.join('')+'</div>'+queue()}
+function finaleCard(){if(['prepare','countdown','running','finish','compare','ko'].includes(s.phase))return '';const fin=g=>s.matches.find(x=>x.g===g&&x.stage==='2'&&x.done);const fm=fin('male'),ff=fin('female');if(!fm&&!ff)return '';const b=(scene,label,ok)=>btn('finale',label,s.finale===scene?'main':'',attr('v',scene)+(ok?'':' disabled'));return card('<h2>Финал мероприятия</h2><div class="tags">'+b('winner-male','Победитель среди мужчин',fm)+b('winner-female','Победитель среди женщин',ff)+b('end','Idle завершения ивента',s.racesFinished)+'</div>'+(s.racesFinished?'':'<p><small>«Idle завершения ивента» станет доступен, когда завершатся все пары.</small></p>')+(s.finale?'<p><small>Сейчас на экране: '+({'winner-male':'победитель среди мужчин','winner-female':'победитель среди женщин','end':'idle завершения ивента — iPad и веб-лидерборд в режиме итогов'})[s.finale]+'.</small></p>':''))}
 function render(){$('nav').innerHTML=Object.entries({roster:'Участники',bracket:'Сетка',control:'Пульт'}).map(([v,t])=>btn('goto',t,v===tab?'on':'',attr('v',v))).join('');$('main').innerHTML=({roster,bracket:grid,control:controls})[tab]();$('air').textContent='В эфире · '+phases[s.phase];$('extra').innerHTML=btn('tablet','Подключение TD / iPad')+' '+btn('treadmill',s.treadmill?'Старт на дорожку: ВКЛ':'Старт на дорожку: выкл',s.treadmill?'main':'');refreshPreview()}
 function refreshPreview(){let moving=['countdown','running'].includes(s.phase);let tick=Math.floor(Date.now()/1000);let stamp=s.rev+'-'+(moving?tick:0)+'-'+s.board;if(stamp!==lastPicture){lastPicture=stamp;setTimeout(()=>{$('picture').src=BASE+'/preview.jpg?v='+encodeURIComponent(stamp)},220)}if($('seconds'))$('seconds').textContent=Math.max(0,s.countdown-Math.floor(Date.now()/1000-s.since))}
 function choice(title,values,selectedVal){return '<label>'+esc(title)+'<select name="v">'+values.map(([k,t])=>'<option value="'+esc(k)+'" '+(k===selectedVal?'selected':'')+'>'+esc(t)+'</option>').join('')+'</select></label>'}
@@ -94,6 +95,7 @@ if(a==='reset_bracket'){
     })
 }
 if(a==='showwinner'){await act('result',{auto:true});return}
+if(a==='finale'){await act('finale',{scene:v});return}
 if(a==='swapcur'){await act('swap',{id:s.current});return}
 if(a==='abort'){let m=getmatch(s.current);return confirmOp('Отменить забег участника?',name(m.people[s.slot])+': текущая попытка будет отменена без результата, участник вернётся к допуску на старт. Поздний финиш этой попытки от дорожки не засчитается.','abort')}
 if(a==='cancel_pair'){let m=getmatch(s.current);return confirmOp('Отменить забеги пары?','Пара '+m.n+' ('+m.people.map(name).join(' × ')+') вернётся в очередь, результаты обоих участников будут удалены.','cancel_pair')}

@@ -265,6 +265,8 @@ export function contestView(v: View) {
     nextMatch: matchView(nextMatch, false),
     board: v.board,
     boardInterval: v.boardInterval,
+    finale: v.finale,
+    racesFinished: v.racesFinished,
     podium,
   };
 }
@@ -356,6 +358,10 @@ export function orderView(v: View) {
   return {
     revision: v.rev,
     locked: v.locked,
+    /** Brief 14.12: once every race is done the queue disappears; 'end' = event-end idle on all screens. */
+    racesFinished: v.racesFinished,
+    finale: v.finale,
+    eventMode: v.eventMode,
     stage,
     stageLabel: stage ? STAGE_LABEL[stage] ?? stage : null,
     pairs: v.locked ? pairs : [],

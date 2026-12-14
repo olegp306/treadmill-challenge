@@ -18,6 +18,10 @@ export type KnockoutOrderPair = {
 export type KnockoutOrder = {
   revision: number;
   locked: boolean;
+  /** Every race is done: the queue is no longer shown (brief 14.12). */
+  racesFinished?: boolean;
+  /** End-of-event scene from the console: 'winner-male' | 'winner-female' | 'end' | null. */
+  finale?: 'winner-male' | 'winner-female' | 'end' | null;
   stage: string | null;
   stageLabel: string | null;
   pairs: KnockoutOrderPair[];
