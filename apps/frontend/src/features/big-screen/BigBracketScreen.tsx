@@ -95,6 +95,16 @@ function runnerLabel(r: BracketMatch['runners'][number], wide: boolean): string 
   return wide && r.firstName ? `${r.firstName} ${r.lastName}` : r.lastName;
 }
 
+/**
+ * Name + time share one size per row: 21.5 (Figma) when they fit, smaller in the narrow 1/4 and 1/2 cells
+ * so long surnames and times are both shown in full (no «КУЗНЕЦ…»).
+ */
+function rowFont(name: string, time: string | null, cellW: number): CSSProperties {
+  const room = cellW - 2 * 13.2 - 18 - (time ? 8 : 0);
+  const ems = 0.86 * name.length + (time ? 0.66 * time.length : 0);
+  return { fontSize: u(Math.max(12, Math.min(21.5, room / Math.max(1, ems)))) };
+}
+
 function Cell({ match, stage, champion }: { match: BracketMatch; stage: '16' | '8' | '4' | '2'; champion?: boolean }) {
   const { box } = boxFor(stage, match.number);
   const crowned = champion && stage === '2' && match.done;
@@ -103,7 +113,15 @@ function Cell({ match, stage, champion }: { match: BracketMatch; stage: '16' | '
   return (
     <>
       {tag ? (
-        <div className={`bs-tag bs-tag--${match.status}`} style={{ left: u(box.x), top: u(box.y - 40.7) }}>
+        <div
+          className={`bs-tag bs-tag--${match.status}`}
+          style={
+            stage === '2'
+              ? // The final has «ФИНАЛ» above it: its tag goes centred under the cell, never over the title.
+                { left: u(box.x + box.w / 2), top: u(box.y + box.h + 9), transform: 'translateX(-50%)' }
+              : { left: u(box.x), top: u(box.y - 40.7) }
+          }
+        >
           {tag} / пара {match.number}
         </div>
       ) : null}
@@ -114,8 +132,14 @@ function Cell({ match, stage, champion }: { match: BracketMatch; stage: '16' | '
           return (
             <div key={i} className={`bs-row${lost ? ' bs-row--lost' : ''}${won ? ' bs-row--won' : ''}${r.lastName ? '' : ' bs-row--empty'}`}>
               <span className="bs-num">{i + 1}</span>
-              <span className="bs-name">{runnerLabel(r, wide)}</span>
-              {r.time && (stage === '16' || stage === '2' || match.status === 'current') ? <span className="bs-time">{r.time}</span> : null}
+              <span className="bs-name" style={rowFont(runnerLabel(r, wide), r.time, box.w)}>
+                {runnerLabel(r, wide)}
+              </span>
+              {r.time ? (
+                <span className="bs-time" style={rowFont(runnerLabel(r, wide), r.time, box.w)}>
+                  {r.time}
+                </span>
+              ) : null}
             </div>
           );
         })}
@@ -172,7 +196,7 @@ const WIDGET: Box = { x: 979, y: SCREEN_Y + 308, w: 601, h: 275 };
 
 function LiveWidget({ live }: { live: LivePair }) {
   return (
-    <div className="bs-widget" style={{ left: u(WIDGET.x), top: u(WIDGET.y), width: u(WIDGET.w), minHeight: u(WIDGET.h) }}>
+    <div className="bs-widget" style={{ left: u(WIDGET.x), top: u(WIDGET.y), width: u(WIDGET.w), minHeight: live.next ? u(WIDGET.h) : undefined }}>
       <div className="bs-w-head">
         <span className="bs-w-pill">{live.done ? 'Забег завершён' : 'Сейчас бежит'}</span>
         <span className="bs-w-meta">{live.label}</span>

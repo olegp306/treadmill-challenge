@@ -96,7 +96,7 @@ const runner = (lastName: string | null, time: string | null = null): BracketRun
 });
 const empty = (): BracketRunner[] => [runner(null), runner(null)];
 
-function demoDivision(gender: Gender, mode: 'fixed' | 'progress' | 'live' | 'final'): BracketDivision {
+function demoDivision(gender: Gender, mode: 'fixed' | 'progress' | 'live' | 'final' | 'final-live'): BracketDivision {
   const names = gender === 'female' ? WOMEN : MEN;
   const r16: BracketMatch[] = Array.from({ length: 8 }, (_, i) => ({
     id: `${gender}-16-${i + 1}`,
@@ -150,6 +150,22 @@ function demoDivision(gender: Gender, mode: 'fixed' | 'progress' | 'live' | 'fin
       Object.assign(m, { done: true, status: 'done', winnerIndex: 0 });
       m.runners = [runner(names[8 * i], '3:57'), runner(names[8 * i + 4], '4:03')];
     });
+    if (mode === 'final-live') {
+      Object.assign(r2[0], { status: 'current' });
+      r2[0].runners = [{ ...full(gender, 0, names[0]), time: '4:20' }, { ...full(gender, 1, names[8]), time: null }];
+      return {
+        gender,
+        label: gender === 'female' ? 'Женщины' : 'Мужчины',
+        subtitle: `Финал / ${gender === 'female' ? 'Женщины' : 'Мужчины'}`,
+        champion: null,
+        stages: [
+          { stage: '16', label: '1/8 финала', matches: r16 },
+          { stage: '8', label: '1/4 финала', matches: r8 },
+          { stage: '4', label: '1/2 финала', matches: r4 },
+          { stage: '2', label: 'Финал', matches: r2 },
+        ],
+      };
+    }
     Object.assign(r2[0], { done: true, status: 'done', winnerIndex: 0 });
     r2[0].runners = [{ ...full(gender, 0, names[0]), time: '3:54' }, { ...full(gender, 1, names[8]), time: '3:59' }];
     champion = { firstName: FIRST[gender][0], lastName: names[0] };
@@ -181,8 +197,9 @@ const full = (g: Gender, k: number, last: string): Person => ({ firstName: FIRST
  */
 export function demoBracket(kind: string, board: Gender): Bracket {
   if (kind === 'idle') return { revision: 0, locked: false, phase: 'draft', board, boardInterval: 10, divisions: [] };
+  const finalLive = kind === 'final-live';
   const over = kind === 'final' || kind === 'end' || kind.startsWith('winner');
-  const isLive = kind === 'live';
+  const isLive = kind === 'live' || finalLive;
   const scene: Scene = kind === 'end' || kind === 'winner-male' || kind === 'winner-female' ? kind : null;
   const champions: Champion[] = (['female', 'male'] as Gender[]).map((g) => {
     const n = g === 'female' ? WOMEN : MEN;
@@ -205,13 +222,13 @@ export function demoBracket(kind: string, board: Gender): Bracket {
     live: isLive
       ? {
           gender: board,
-          label: `${board === 'female' ? 'Женщины' : 'Мужчины'} / 1/8 / пара 3`,
+          label: `${board === 'female' ? 'Женщины' : 'Мужчины'} / ${finalLive ? 'финал' : '1/8 / пара 3'}`,
           done: false,
           runners: [
-            { ...full(board, 0, (board === 'female' ? WOMEN : MEN)[4]), state: 'finished', caption: board === 'female' ? 'Финишировала первой' : 'Финишировал первым', time: '4:21', winner: false },
-            { ...full(board, 1, (board === 'female' ? WOMEN : MEN)[5]), state: 'running', caption: 'Бежит сейчас', time: null, winner: false },
+            { ...full(board, 0, (board === 'female' ? WOMEN : MEN)[finalLive ? 0 : 4]), state: 'finished', caption: board === 'female' ? 'Финишировала первой' : 'Финишировал первым', time: finalLive ? '4:20' : '4:21', winner: false },
+            { ...full(board, 1, (board === 'female' ? WOMEN : MEN)[finalLive ? 8 : 5]), state: 'running', caption: 'Бежит сейчас', time: null, winner: false },
           ],
-          next: {
+          next: finalLive ? null : {
             gender: board === 'female' ? 'male' : 'female',
             label: `${board === 'female' ? 'Мужчины' : 'Женщины'} / 1/8 / пара 3`,
             runners: [full(board === 'female' ? 'male' : 'female', 0, (board === 'female' ? MEN : WOMEN)[4]), full(board === 'female' ? 'male' : 'female', 1, (board === 'female' ? MEN : WOMEN)[5])],
@@ -219,8 +236,8 @@ export function demoBracket(kind: string, board: Gender): Bracket {
         }
       : null,
     divisions: [
-      demoDivision('female', over ? 'final' : isLive ? 'live' : 'fixed'),
-      demoDivision('male', over ? 'final' : isLive ? 'live' : 'progress'),
+      demoDivision('female', finalLive ? 'final-live' : over ? 'final' : isLive ? 'live' : 'fixed'),
+      demoDivision('male', finalLive ? 'final-live' : over ? 'final' : isLive ? 'live' : 'progress'),
     ],
   };
 }
