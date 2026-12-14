@@ -368,6 +368,7 @@ const STAGE_SCREEN: Record<string, string> = {
   '4': '1/2 финала',
   '2': 'Финал',
 };
+const STAGE_SHORT: Record<string, string> = { '16': '1/8', '8': '1/4', '4': '1/2', '2': 'Финал' };
 const GENDER_SCREEN: Record<engine.Gender, string> = { female: 'Женщины', male: 'Мужчины' };
 
 /**
@@ -448,12 +449,79 @@ export function bracketView(v: View, nowMs = Date.now()) {
 
   if (!divisions.some((d) => d.gender === board) && divisions.length) board = divisions[0].gender;
 
+  // End-of-event scenes switched from the console (`finale`, console thread contract). Older states have none.
+  const ext = v as View & { finale?: 'winner-male' | 'winner-female' | 'end' | null; racesFinished?: boolean };
+  const allDone = ext.racesFinished ?? (v.matches.length > 0 && v.matches.every((m) => m.done));
+  const scene = v.locked ? ext.finale ?? null : null;
+  if (scene === 'winner-male') board = 'male';
+  if (scene === 'winner-female') board = 'female';
+
+  const name = (pid: string | null | undefined) => {
+    const p = pid ? people.get(pid) : undefined;
+    return p ? { firstName: p.first, lastName: p.last } : null;
+  };
+  const queueLine = (m: (typeof v.matches)[number] | null | undefined) =>
+    m ? { gender: m.g, label: `${GENDER_SCREEN[m.g]} / ${STAGE_SHORT[m.stage] ?? m.stage} / пара ${m.n}`, runners: m.people.map(name) } : null;
+
+  // «Сейчас бежит» widget (Figma «Виджет | Сейчас бежит»): the called pair until the operator closes it.
+  // Hidden between pairs, once every race is over and during the finale scenes.
+  let live = null;
+  if (current && !allDone && !scene && v.phase !== 'standby' && (inPair || v.phase === 'winner')) {
+    const female = current.g === 'female';
+    live = {
+      gender: current.g,
+      label: queueLine(current)!.label,
+      done: current.done,
+      runners: current.people.map((pid, i) => {
+        let state: 'waiting' | 'start' | 'running' | 'finished' | 'dns' = 'waiting';
+        if (current.dns[i]) state = 'dns';
+        else if (current.times[i] != null) state = 'finished';
+        else if (v.slot === i && v.phase === 'countdown') state = 'start';
+        else if (v.slot === i && (v.phase === 'running' || v.phase === 'finish')) state = 'running';
+        const place = i === 0 ? (female ? 'первой' : 'первым') : female ? 'второй' : 'вторым';
+        const caption = {
+          waiting: i === 0 ? `Стартует ${place}` : `Бежит ${place}`,
+          start: 'На старте',
+          running: 'Бежит сейчас',
+          finished: `${female ? 'Финишировала' : 'Финишировал'} ${place}`,
+          dns: 'Не вышел на старт',
+        }[state];
+        return {
+          ...(name(pid) ?? { firstName: null, lastName: null }),
+          state,
+          caption: current.done && current.winner === pid ? (female ? 'Победила в паре' : 'Победил в паре') : caption,
+          time: fmt(current.times[i]),
+          winner: current.done && current.winner === pid,
+        };
+      }),
+      next: queueLine(queue[0]),
+    };
+  }
+
+  // Champion card for the winner scenes and the end idle.
+  const champions = engine.GENDERS.map((g) => {
+    const final = v.matches.find((m) => m.g === g && m.stage === '2' && m.done);
+    if (!final?.winner) return null;
+    const i = final.people.indexOf(final.winner);
+    const other = final.people.find((x, k) => k !== i && x) ?? null;
+    return {
+      gender: g,
+      label: GENDER_SCREEN[g],
+      winner: { ...name(final.winner)!, time: fmt(final.times[i]) },
+      second: other ? { ...name(other)!, time: fmt(final.times[final.people.indexOf(other)]) } : null,
+    };
+  }).filter((c): c is NonNullable<typeof c> => c !== null);
+
   return {
     revision: v.rev,
     locked: v.locked,
     phase: v.phase,
     board,
     boardInterval: v.boardInterval,
+    scene,
+    racesFinished: allDone,
+    live,
+    champions,
     divisions: v.locked ? divisions : [],
   };
 }

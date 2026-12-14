@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
-import type { Bracket, BracketDivision, BracketMatch, Gender } from './bracketData';
+import { useCallback, useRef, useState } from 'react';
+import type { Bracket, BracketDivision, BracketMatch, Champion, Gender, LivePair, Person } from './bracketData';
 import './bigScreen.css';
 
 /**
@@ -94,8 +95,9 @@ function runnerLabel(r: BracketMatch['runners'][number], wide: boolean): string 
   return wide && r.firstName ? `${r.firstName} ${r.lastName}` : r.lastName;
 }
 
-function Cell({ match, stage }: { match: BracketMatch; stage: '16' | '8' | '4' | '2' }) {
+function Cell({ match, stage, champion }: { match: BracketMatch; stage: '16' | '8' | '4' | '2'; champion?: boolean }) {
   const { box } = boxFor(stage, match.number);
+  const crowned = champion && stage === '2' && match.done;
   const wide = stage === '2';
   const tag = match.status === 'current' ? 'Сейчас' : match.status === 'next' ? 'Далее' : null;
   return (
@@ -105,7 +107,7 @@ function Cell({ match, stage }: { match: BracketMatch; stage: '16' | '8' | '4' |
           {tag} / пара {match.number}
         </div>
       ) : null}
-      <div className={`bs-cell bs-cell--${match.status}`} style={place(box)}>
+      <div className={`bs-cell bs-cell--${match.status}${crowned ? ' bs-cell--champion' : ''}`} style={place(box)}>
         {match.runners.map((r, i) => {
           const lost = match.winnerIndex != null && match.winnerIndex !== i;
           const won = match.winnerIndex === i;
@@ -113,7 +115,7 @@ function Cell({ match, stage }: { match: BracketMatch; stage: '16' | '8' | '4' |
             <div key={i} className={`bs-row${lost ? ' bs-row--lost' : ''}${won ? ' bs-row--won' : ''}${r.lastName ? '' : ' bs-row--empty'}`}>
               <span className="bs-num">{i + 1}</span>
               <span className="bs-name">{runnerLabel(r, wide)}</span>
-              {r.time ? <span className="bs-time">{r.time}</span> : null}
+              {r.time && (stage === '16' || stage === '2' || match.status === 'current') ? <span className="bs-time">{r.time}</span> : null}
             </div>
           );
         })}
@@ -122,15 +124,168 @@ function Cell({ match, stage }: { match: BracketMatch; stage: '16' | '8' | '4' |
   );
 }
 
+const LOGO_KEY = 'bigScreen.logoHidden';
+function readLogoHidden(): boolean {
+  try {
+    const q = new URLSearchParams(location.search).get('logo');
+    if (q === '0') return true;
+    if (q === '1') return false;
+    return localStorage.getItem(LOGO_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** «AMAZING RED»: three quick taps/clicks hide or show it (brief); remembered on this display, `?logo=0|1` overrides. */
 function Logo({ top }: { top: number }) {
+  const [hidden, setHidden] = useState(readLogoHidden);
+  const taps = useRef<number[]>([]);
+  const onTap = useCallback(() => {
+    const now = Date.now();
+    taps.current = [...taps.current.filter((t) => now - t < 900), now];
+    if (taps.current.length < 3) return;
+    taps.current = [];
+    setHidden((h) => {
+      try {
+        localStorage.setItem(LOGO_KEY, h ? '0' : '1');
+      } catch {
+        /* private mode: toggle for this session only */
+      }
+      return !h;
+    });
+  }, []);
   return (
-    <div className="bs-logo" style={{ top: u(top) }}>
+    <div className={`bs-logo${hidden ? ' bs-logo--hidden' : ''}`} style={{ top: u(top) }} onPointerDown={onTap}>
       AMAZING <span className="bs-red">RED</span>
     </div>
   );
 }
 
-function BracketBody({ division, divisions }: { division: BracketDivision; divisions: Gender[] }) {
+const fullName = (p: Person | null | undefined) => (p?.lastName ? `${p.firstName ?? ''} ${p.lastName}`.trim() : '–');
+/** Druk Wide is very wide: long names shrink to fit the widget instead of being cut. */
+const fitName = (text: string, base: number, room: number): CSSProperties => ({
+  fontSize: u(Math.max(base * 0.62, Math.min(base, (base * room) / Math.max(1, text.length)))),
+});
+
+/** Figma «Виджет | Сейчас бежит» (979, 308 in the screen; 601×275), centred above the final. */
+const WIDGET: Box = { x: 979, y: SCREEN_Y + 308, w: 601, h: 275 };
+
+function LiveWidget({ live }: { live: LivePair }) {
+  return (
+    <div className="bs-widget" style={{ left: u(WIDGET.x), top: u(WIDGET.y), width: u(WIDGET.w), minHeight: u(WIDGET.h) }}>
+      <div className="bs-w-head">
+        <span className="bs-w-pill">{live.done ? 'Забег завершён' : 'Сейчас бежит'}</span>
+        <span className="bs-w-meta">{live.label}</span>
+      </div>
+      {live.runners.map((r, i) => (
+        <div key={i} className={`bs-w-row bs-w-row--${r.state}${r.winner ? ' bs-w-row--won' : ''}${live.done && !r.winner ? ' bs-w-row--lost' : ''}`}>
+          <span className="bs-w-order">{i + 1}</span>
+          <span className="bs-w-txt">
+            <span className="bs-w-cap">{r.caption}</span>
+            <span className="bs-w-name" style={fitName(fullName(r), 20, r.time ? 19 : r.state === 'running' || r.state === 'start' ? 15 : 22)}>
+              {fullName(r)}
+            </span>
+          </span>
+          {r.time ? (
+            <span className="bs-w-time">{r.time}</span>
+          ) : r.state === 'running' || r.state === 'start' ? (
+            <span className="bs-w-live">
+              <i />
+              {r.state === 'start' ? 'На старте' : 'На дорожке'}
+            </span>
+          ) : null}
+        </div>
+      ))}
+      {live.next ? (
+        <div className="bs-w-next">
+          <span className="bs-w-cap">Следующая пара / {live.next.label}</span>
+          <span className="bs-w-next-names" style={fitName(live.next.runners.map(fullName).join(' / '), 16.5, 40)}>
+            {live.next.runners.map(fullName).join(' / ')}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Finale scene «Победитель»: the champion card in the widget slot. */
+function ChampionCard({ c, style }: { c: Champion; style?: CSSProperties }) {
+  const female = c.gender === 'female';
+  return (
+    <div className="bs-widget bs-widget--champion" style={style}>
+      <div className="bs-w-head">
+        <span className="bs-w-pill">{female ? 'Победительница' : 'Победитель'}</span>
+        <span className="bs-w-meta">{c.label} / 1K Knockout</span>
+      </div>
+      <div className="bs-w-row bs-w-row--won">
+        <span className="bs-w-order">1</span>
+        <span className="bs-w-txt">
+          <span className="bs-w-cap">1 место / финал</span>
+          <span className="bs-w-name bs-w-name--big">{fullName(c.winner)}</span>
+        </span>
+        {c.winner.time ? <span className="bs-w-time">{c.winner.time}</span> : null}
+      </div>
+      {c.second ? (
+        <div className="bs-w-row bs-w-row--lost">
+          <span className="bs-w-order">2</span>
+          <span className="bs-w-txt">
+            <span className="bs-w-cap">2 место</span>
+            <span className="bs-w-name">{fullName(c.second)}</span>
+          </span>
+          {c.second.time ? <span className="bs-w-time bs-w-time--small">{c.second.time}</span> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Finale scene «Idle завершения»: both champions, no bracket. Everything inside the red zone. */
+function EndScene({ champions }: { champions: Champion[] }) {
+  const order = (['female', 'male'] as Gender[]).map((g) => champions.find((c) => c.gender === g)).filter(Boolean) as Champion[];
+  const w = 600;
+  const gap = 120;
+  const k = 1.4; // cards are scaled up as vectors (no bitmap), so they stay sharp
+  const total = order.length * w + (order.length - 1) * gap;
+  return (
+    <div className="bs-fade">
+      <Logo top={SCREEN_Y + 56 + 14} />
+      <div className="bs-title" style={{ top: u(SCREEN_Y + 128) }}>
+        1K Knockout / турнир завершён
+      </div>
+      <div className="bs-caption" style={{ top: u(SCREEN_Y + 128 + 70) }}>
+        Победители забега 16 лучших
+      </div>
+      {order.map((c, i) => (
+        <ChampionCard
+          key={c.gender}
+          c={c}
+          style={{
+            left: u((W - total * k) / 2 + i * (w + gap) * k),
+            top: u(SCREEN_Y + 400),
+            width: u(w),
+            transform: `scale(${k})`,
+            transformOrigin: '0 0',
+          }}
+        />
+      ))}
+      <div className="bs-caption" style={{ top: u(SCREEN_Y + 1080) }}>
+        Спасибо всем участникам&nbsp;&nbsp;/&nbsp;&nbsp;дистанция 1 км&nbsp;&nbsp;/&nbsp;&nbsp;побеждает лучшее время
+      </div>
+    </div>
+  );
+}
+
+function BracketBody({
+  division,
+  divisions,
+  live,
+  champion,
+}: {
+  division: BracketDivision;
+  divisions: Gender[];
+  live: LivePair | null;
+  champion: Champion | null;
+}) {
   return (
     <div className="bs-fade" key={division.gender}>
       <Logo top={SCREEN_Y + 56 + 14} />
@@ -167,7 +322,13 @@ function BracketBody({ division, divisions }: { division: BracketDivision; divis
         Финал
       </div>
 
-      {division.stages.flatMap((s) => s.matches.map((m) => <Cell key={m.id} match={m} stage={s.stage} />))}
+      {division.stages.flatMap((s) => s.matches.map((m) => <Cell key={m.id} match={m} stage={s.stage} champion={Boolean(champion)} />))}
+
+      {champion ? (
+        <ChampionCard c={champion} style={{ left: u(WIDGET.x), top: u(WIDGET.y), width: u(WIDGET.w) }} />
+      ) : live ? (
+        <LiveWidget live={live} />
+      ) : null}
 
       <div className="bs-caption" style={{ top: u(SCREEN_Y + 1080) }}>
         1 / 2 – очередность старта в паре&nbsp;&nbsp;/&nbsp;&nbsp;дистанция 1 км&nbsp;&nbsp;/&nbsp;&nbsp;побеждает лучшее время
@@ -188,7 +349,10 @@ export function BigBracketScreen({
   guides?: boolean;
 }) {
   const divisions = bracket?.divisions ?? [];
-  const want = pinned ?? bracket?.board ?? 'female';
+  const scene = bracket?.scene ?? null;
+  const champions = bracket?.champions ?? [];
+  const winnerScene = scene === 'winner-male' || scene === 'winner-female';
+  const want = (winnerScene ? (scene === 'winner-male' ? 'male' : 'female') : null) ?? pinned ?? bracket?.board ?? 'female';
   const division = divisions.find((d) => d.gender === want) ?? divisions[0] ?? null;
   const tone: Gender = division?.gender ?? 'male';
   const c = CROPS[crop];
@@ -197,7 +361,7 @@ export function BigBracketScreen({
   } as CSSProperties;
 
   return (
-    <div className={`bs-root bs-root--${tone}${division ? '' : ' bs-root--idle'}`} style={rootStyle}>
+    <div className={`bs-root bs-root--${tone}${division ? '' : ' bs-root--idle'}${scene === 'end' ? ' bs-root--end' : ''}`} style={rootStyle}>
       <div className="bs-viewport" style={{ width: u(W), height: u(c.h) }}>
         <div className="bs-canvas" style={{ width: u(W), height: u(1536), top: u(-c.y) }}>
           <div className="bs-bg" />
@@ -209,7 +373,16 @@ export function BigBracketScreen({
               {TICKS.map((y) => (
                 <span key={`r${y}`} className="bs-tick" style={{ left: u(2500), top: u(y) }} />
               ))}
-              <BracketBody division={division} divisions={divisions.map((d) => d.gender)} />
+              {scene === 'end' ? (
+                <EndScene champions={champions} />
+              ) : (
+                <BracketBody
+                  division={division}
+                  divisions={divisions.map((d) => d.gender)}
+                  live={bracket?.racesFinished ? null : bracket?.live ?? null}
+                  champion={winnerScene ? champions.find((c) => c.gender === division.gender) ?? null : null}
+                />
+              )}
             </>
           ) : (
             <Logo top={SCREEN_Y + 56 + 14} />
