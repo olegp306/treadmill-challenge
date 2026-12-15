@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Bracket, BracketDivision, BracketMatch, Champion, Gender, LivePair, Person } from './bracketData';
 import './bigScreen.css';
 
@@ -90,19 +90,79 @@ const ROUND_LABELS: { text: string; stage: '16' | '8' | '4'; side: Side }[] = [
 /** HUD side ticks every 146 px (Figma «HUD | боковые риски»), clipped to the screen zone. */
 const TICKS = [55, 201, 347, 493, 639, 785, 931, 1077].map((y) => y + SCREEN_Y);
 
-/** Figma: the bracket shows surnames only (full names live in the «Сейчас бежит» widget). */
+/** Bracket label: surname plus the first-name initial, «ИВАНОВ И.» (full names live in the widget). */
 function runnerLabel(r: BracketMatch['runners'][number]): string {
-  return r.lastName || '–';
+  if (!r.lastName) return '–';
+  const initial = r.firstName?.trim().charAt(0);
+  return initial ? `${r.lastName} ${initial}.` : r.lastName;
 }
+
+/** The engine marks a no-show as «н/я»; the screen and the broadcast show it as a red «DNF» everywhere. */
+const isDnf = (time: string | null | undefined) => time === 'н/я';
 
 /**
  * Figma lays times out only in the wide cells (1/8 — 264, final — 396). The 1/4 (187) and 1/2 (165) cells
- * hold «№ ФАМИЛИЯ» alone at the same 21.5 size, so long surnames never shrink or jump.
+ * hold «№ ФАМИЛИЯ И.» at the same 21.5 size; a «DNF» is shown in every cell.
  */
 const showsTime = (w: number) => w >= 264;
 
+const MARQUEE_HOLD_MS = 5000;
+const MARQUEE_END_MS = 1500;
+const MARQUEE_PX_PER_S = 60;
+
+/**
+ * A name that does not fit its field: «…» for 5 s, then it slides like a ticker to show its end,
+ * holds there briefly, comes back and starts over. Names that fit never move.
+ */
+function MarqueeName({ text, className }: { text: string; className: string }) {
+  const outer = useRef<HTMLSpanElement>(null);
+  const [overflow, setOverflow] = useState(0);
+  const [running, setRunning] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = outer.current;
+    if (!el) return;
+    const measure = () => setOverflow(Math.max(0, el.scrollWidth - el.clientWidth));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    void document.fonts?.ready.then(measure);
+    return () => ro.disconnect();
+  }, [text]);
+
+  useEffect(() => {
+    setRunning(false);
+    if (overflow < 1) return;
+    const slide = Math.max(1500, (overflow / MARQUEE_PX_PER_S) * 1000);
+    let t: number;
+    const loop = () => {
+      t = window.setTimeout(() => {
+        setRunning(true);
+        t = window.setTimeout(() => {
+          setRunning(false);
+          loop();
+        }, slide + MARQUEE_END_MS);
+      }, MARQUEE_HOLD_MS);
+    };
+    loop();
+    return () => window.clearTimeout(t);
+  }, [overflow, text]);
+
+  const slide = Math.max(1500, (overflow / MARQUEE_PX_PER_S) * 1000);
+  return (
+    <span ref={outer} className={`${className}${running ? ' bs-marquee--run' : ''}`}>
+      <span
+        className="bs-marquee-in"
+        style={running ? { transform: `translateX(${-overflow}px)`, transition: `transform ${slide}ms linear` } : undefined}
+      >
+        {text}
+      </span>
+    </span>
+  );
+}
+
 function Cell({ match, stage, champion }: { match: BracketMatch; stage: '16' | '8' | '4' | '2'; champion?: boolean }) {
-  const { box } = boxFor(stage, match.number);
+  const { box, side } = boxFor(stage, match.number);
   const crowned = champion && stage === '2' && match.done;
   const timed = showsTime(box.w);
   const tag = match.status === 'current' ? 'Сейчас' : match.status === 'next' ? 'Далее' : null;
@@ -121,15 +181,19 @@ function Cell({ match, stage, champion }: { match: BracketMatch; stage: '16' | '
           {tag} / пара {match.number}
         </div>
       ) : null}
-      <div className={`bs-cell bs-cell--${match.status}${crowned ? ' bs-cell--champion' : ''}`} style={place(box)}>
+      <div className={`bs-cell bs-cell--${match.status}${side === 'right' ? ' bs-cell--right' : ''}${crowned ? ' bs-cell--champion' : ''}`} style={place(box)}>
         {match.runners.map((r, i) => {
           const lost = match.winnerIndex != null && match.winnerIndex !== i;
           const won = match.winnerIndex === i;
           return (
             <div key={i} className={`bs-row${lost ? ' bs-row--lost' : ''}${won ? ' bs-row--won' : ''}${r.lastName ? '' : ' bs-row--empty'}`}>
               <span className="bs-num">{i + 1}</span>
-              <span className="bs-name">{runnerLabel(r)}</span>
-              {timed && r.time ? <span className="bs-time">{r.time}</span> : null}
+              <MarqueeName className="bs-name" text={runnerLabel(r)} />
+              {isDnf(r.time) ? (
+                <span className="bs-time bs-dnf">DNF</span>
+              ) : timed && r.time ? (
+                <span className="bs-time">{r.time}</span>
+              ) : null}
             </div>
           );
         })}
@@ -188,7 +252,7 @@ function LiveWidget({ live }: { live: LivePair }) {
   return (
     <div className="bs-widget" style={{ left: u(WIDGET.x), top: u(WIDGET.y), width: u(WIDGET.w), minHeight: live.next ? u(WIDGET.h) : undefined }}>
       <div className="bs-w-head">
-        <span className="bs-w-pill">{live.done ? 'Забег завершён' : 'Сейчас бежит'}</span>
+        <span className="bs-w-pill">{live.mode === 'next' ? 'Далее' : live.done ? 'Забег завершён' : 'Сейчас бежит'}</span>
         <span className="bs-w-meta">{live.label}</span>
       </div>
       {live.runners.map((r, i) => (
@@ -196,11 +260,13 @@ function LiveWidget({ live }: { live: LivePair }) {
           <span className="bs-w-order">{i + 1}</span>
           <span className="bs-w-txt">
             <span className="bs-w-cap">{r.caption}</span>
-            <span className="bs-w-name" style={fitName(fullName(r), 20, r.time ? 19 : r.state === 'running' || r.state === 'start' ? 15 : 22)}>
+            <span className="bs-w-name" style={fitName(fullName(r), 22, r.time ? 19 : r.state === 'running' || r.state === 'start' ? 15 : 22)}>
               {fullName(r)}
             </span>
           </span>
-          {r.time ? (
+          {r.state === 'dns' || isDnf(r.time) ? (
+            <span className="bs-w-time bs-dnf">DNF</span>
+          ) : r.time ? (
             <span className="bs-w-time">{r.time}</span>
           ) : r.state === 'running' || r.state === 'start' ? (
             <span className="bs-w-live">
