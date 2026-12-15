@@ -57,6 +57,8 @@
 .kd-layer {
   position: absolute;
   inset: 0;
+  /* Full-canvas layer drawn after the header: let taps through to the tabs / «На главную». */
+  pointer-events: none;
 }
 .kd-fade {
   animation: kd-fade-in 0.5s ease both;
@@ -232,6 +234,19 @@
   align-items: center;
   gap: calc(14 * var(--u));
   min-width: 0;
+  flex: 0 1 auto;
+}
+.kd-widget > * {
+  flex-shrink: 0;
+}
+.kd-widget > .kd-runner,
+.kd-widget > .kd-next {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.kd-widget > .kd-spacer {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .kd-order {
   flex: none;
@@ -259,6 +274,8 @@
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.7);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .kd-label--red {
   color: var(--red);
@@ -304,6 +321,13 @@
 }
 .kd-next {
   min-width: 0;
+  max-width: calc(560 * var(--u));
+  overflow: hidden;
+}
+.kd-next .kd-label,
+.kd-next-names {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .kd-next .kd-label {
   font-size: calc(13.5 * var(--u));
@@ -397,11 +421,23 @@
 .kd-name {
   flex: 1;
   min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.3em;
   overflow: hidden;
-  text-overflow: ellipsis;
   font-size: calc(24 * var(--u));
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+.kd-surname {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kd-initial {
+  flex: none;
 }
 .kd-time {
   flex: none;
@@ -411,6 +447,11 @@
 }
 .kd-time--live {
   color: var(--red);
+}
+.kd-cell--s16 .kd-name,
+.kd-cell--s16 .kd-time {
+  font-size: calc(22 * var(--u));
+  letter-spacing: 0.02em;
 }
 .kd-cell--s8 .kd-row,
 .kd-cell--s4 .kd-row {
@@ -522,6 +563,7 @@
   white-space: nowrap;
 }
 .kd-queue {
+  pointer-events: auto;
   display: flex;
   flex-direction: column;
   gap: calc(7 * var(--u));
