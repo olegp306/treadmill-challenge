@@ -14,8 +14,7 @@ const LEADERBOARD2_FONT_REQUESTS = [
   '700 16px "Druk Wide Cyr"',
   '500 16px "Druk Cyr"',
   '400 16px "Proxima Nova"',
-  '500 16px "Proxima Nova"',
-  '600 16px "Proxima Nova"',
+  '700 16px "Proxima Nova"',
 ];
 const LEADERBOARD2_PRELOAD_IMAGES = [
   '/assets/leaderboard2/prize-shoe-deviate-nitro-4-figma.png',

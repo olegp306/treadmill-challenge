@@ -1,23 +1,12 @@
 /*
  * Big immersive screen (1K Knockout bracket). Sizes are Figma pixels × var(--u), see BigBracketScreen.tsx.
- * Proxima Nova is used when it is installed on the display PC; otherwise Montserrat (bundled, OFL) — the
- * ProximaNova-*.woff2 files in public/ are Oswald placeholders and would look condensed here.
+ * Text: self-hosted Proxima Nova (styles/proximaNova.css); Montserrat stays as a fallback.
  */
-@font-face {
-  font-family: 'BigScreen Sans';
-  font-weight: 400;
-  src: local('Proxima Nova'), local('ProximaNova-Regular'), local('Proxima Nova Regular');
-}
-@font-face {
-  font-family: 'BigScreen Sans';
-  font-weight: 700;
-  src: local('Proxima Nova Bold'), local('ProximaNova-Bold');
-}
 
 .bs-root {
   --red: #e6233a;
   --top: #060608;
-  --sans: 'BigScreen Sans', 'Montserrat', 'Helvetica Neue', Arial, sans-serif;
+  --sans: 'Proxima Nova', 'Montserrat', 'Helvetica Neue', Arial, sans-serif;
   --wide: 'Druk Wide Cyr', 'Montserrat', sans-serif;
   position: fixed;
   inset: 0;
@@ -153,13 +142,13 @@
   right: 0;
   text-align: center;
   font-family: var(--sans);
-  font-weight: 400;
+  font-weight: 600;
   font-size: calc(18.5 * var(--u));
   line-height: calc(24 * var(--u));
-  letter-spacing: 0.15em;
-  word-spacing: 0.15em;
+  letter-spacing: 0.12em;
+  word-spacing: 0.1em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.62);
+  color: rgba(255, 255, 255, 0.66);
   white-space: nowrap;
 }
 
@@ -239,14 +228,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: calc(21.5 * var(--u));
-  letter-spacing: 0.01em;
+  /* Montserrat stands in for Proxima Nova and is ~5% wider: tighter tracking keeps the Figma widths. */
+  letter-spacing: -0.02em;
   text-transform: uppercase;
 }
 .bs-time {
   flex: none;
   font-size: calc(21.5 * var(--u));
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
+  letter-spacing: 0;
 }
 .bs-row--empty .bs-name {
   color: rgba(255, 255, 255, 0.75);
@@ -264,7 +254,7 @@
   display: flex;
   align-items: center;
   border-radius: calc(5 * var(--u));
-  background: #2a2a2e;
+  background: rgba(255, 255, 255, 0.16);
   font-family: var(--sans);
   font-weight: 700;
   font-size: calc(17 * var(--u));
@@ -347,7 +337,6 @@
   display: flex;
   align-items: center;
   gap: calc(14 * var(--u));
-  margin-bottom: calc(15 * var(--u));
 }
 .bs-w-pill {
   height: calc(32.7 * var(--u));
@@ -358,13 +347,14 @@
   background: var(--red);
   font-family: var(--wide);
   font-weight: 800;
-  font-size: calc(15 * var(--u));
+  font-size: calc(17 * var(--u));
   text-transform: uppercase;
   white-space: nowrap;
 }
 .bs-w-meta {
+  font-weight: 600;
   font-size: calc(15 * var(--u));
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.72);
   white-space: nowrap;
@@ -402,8 +392,9 @@
   gap: calc(2 * var(--u));
 }
 .bs-w-cap {
+  font-weight: 600;
   font-size: calc(12.5 * var(--u));
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.6);
   white-space: nowrap;
@@ -418,7 +409,7 @@
 .bs-w-name {
   font-family: var(--wide);
   font-weight: 800;
-  font-size: calc(20 * var(--u));
+  font-size: calc(22 * var(--u));
   line-height: 1.2;
   text-transform: uppercase;
   white-space: nowrap;
@@ -439,7 +430,7 @@
   flex: none;
   font-family: var(--wide);
   font-weight: 800;
-  font-size: calc(36 * var(--u));
+  font-size: calc(37 * var(--u));
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -455,9 +446,10 @@
   gap: calc(8 * var(--u));
   border-radius: calc(7 * var(--u));
   border: calc(1.6 * var(--u)) solid var(--red);
-  font-family: var(--wide);
+  font-family: var(--sans);
   font-weight: 700;
-  font-size: calc(12 * var(--u));
+  font-size: calc(13 * var(--u));
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--red);
   white-space: nowrap;
@@ -475,8 +467,8 @@
   }
 }
 .bs-w-next {
-  margin-top: calc(16 * var(--u));
-  padding-top: calc(15 * var(--u));
+  margin-top: calc(15.5 * var(--u));
+  padding-top: calc(15.5 * var(--u));
   border-top: calc(0.9 * var(--u)) solid rgba(255, 255, 255, 0.14);
   display: flex;
   flex-direction: column;
@@ -512,4 +504,27 @@
   .bs-fade {
     animation: none;
   }
+}
+
+/* 0.11: broadcast fixes. */
+.bs-cell--right .bs-row {
+  flex-direction: row-reverse;
+}
+.bs-cell--right .bs-name {
+  text-align: right;
+}
+.bs-marquee-in {
+  white-space: nowrap;
+}
+.bs-name.bs-marquee--run {
+  text-overflow: clip;
+}
+.bs-marquee--run .bs-marquee-in {
+  display: inline-block;
+}
+.bs-dnf,
+.bs-row--lost .bs-dnf {
+  color: var(--red);
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }

@@ -68,6 +68,8 @@ export interface State {
   attempt: string | null;
   since: number;
   previous: Phase | null;
+  /** Extension (15.12): `since` of the phase that Idle interrupted, so a countdown / run keeps its clock on resume. */
+  previousSince?: number | null;
   /**
    * Extension (brief 14.12): end-of-event scene chosen by the operator. 'winner-male' / 'winner-female' show that
    * division's champion (phase 'podium'), 'end' is the event-end idle (phase 'end'); null — normal flow.
@@ -159,7 +161,11 @@ export const BRONZE = process.env.KNOCKOUT_BRONZE === '1';
 export const COMPARE_SECONDS = Math.max(1, Number(process.env.KNOCKOUT_COMPARE_SECONDS ?? 4) || 4);
 export const BOARD_SECONDS = Math.max(0, Number(process.env.KNOCKOUT_BOARD_SECONDS ?? 10) || 0);
 /** Queue / board order: men first, then women (meeting 11.12). */
-const QUEUE_GENDERS: Gender[] = ['male', 'female'];
+// Remarks 15.12: the event starts with women and ends with men (Ж1, М1, Ж2, М2 … ; the women's final before the men's).
+// Replaces the 12.12 decision «start with the men's pair».
+const QUEUE_GENDERS: Gender[] = ['female', 'male'];
+/** Phases of a called pair: Idle entered from one of them shows the pair's division and returns to the pair. */
+const PAIR_PHASES: Phase[] = ['ready', 'prepare', 'countdown', 'running', 'finish', 'first', 'compare', 'ko'];
 
 function shuffle<T>(list: T[]): void {
   for (let i = list.length - 1; i > 0; i--) {
@@ -285,7 +291,7 @@ export function draw(s: State): void {
   require(s.matches.length, 'Добавьте участников.');
   s.matches.sort(
     (a, b) =>
-      // Meeting 11.12: within a stage the queue alternates men / women (М1, Ж1, М2, Ж2 …).
+      // Within a stage the queue alternates women / men (Ж1, М1, Ж2, М2 …), remarks 15.12.
       STAGES.indexOf(a.stage) - STAGES.indexOf(b.stage) ||
       a.n - b.n ||
       QUEUE_GENDERS.indexOf(a.g) - QUEUE_GENDERS.indexOf(b.g)
@@ -462,6 +468,16 @@ export function action(s: State, cmd: string, d: ActionData): void {
     require(m, 'Пара не выбрана.');
     return m;
   };
+  // Idle (15.12) may interrupt any phase; some commands act on the phase underneath it.
+  const idle = ph === 'standby';
+  const eff: Phase = idle && s.previous ? s.previous : ph;
+  /** Move to `phase`, or — while Idle is on air — make it the phase «Вернуться» returns to. */
+  const go = (phase: Phase): void => {
+    if (idle) {
+      s.previous = phase;
+      s.previousSince = now();
+    } else flow(s, phase);
+  };
 
   if (cmd === 'grid') {
     require(['queue', 'ready', 'first', 'compare', 'winner', 'podium'].includes(ph), 'Сетка недоступна во время забега.');
@@ -576,16 +592,17 @@ export function action(s: State, cmd: string, d: ActionData): void {
     s.attempt = uid();
     flow(s, 'countdown');
   } else if (cmd === 'finish') {
-    require(ph === 'running' && d.attempt === s.attempt, 'Попытка уже сменилась.');
+    require(eff === 'running' && d.attempt === s.attempt, 'Попытка уже сменилась.');
     const sec = Number(d.seconds);
     require(Number.isFinite(sec) && sec > 0 && sec < 9999 && Math.round(sec * 1000) > 0, 'Проверьте время в секундах.');
     const t = cur();
     t.times[i] = Math.round(sec * 1000);
     (s.accepted ??= {})[s.attempt!] = t.id;
-    flow(s, 'finish');
+    go('finish');
   } else if (cmd === 'result') {
     require(ph === 'finish', 'Сначала нужен финиш.');
-    flow(s, i === 0 ? 'first' : 'compare');
+    // The second runner already withdrew (15.12): nobody else runs, go straight to the result.
+    flow(s, i === 0 && !cur().dns[1] ? 'first' : 'compare');
     if (i === 1 && d.auto) s.autoWinner = true;
   } else if (cmd === 'dns') {
     require(['ready', 'first', 'prepare'].includes(ph), 'Неявка отмечается до старта.');
@@ -610,9 +627,9 @@ export function action(s: State, cmd: string, d: ActionData): void {
     flow(s, 'countdown');
   } else if (cmd === 'abort') {
     // Extension: cancel one runner's attempt without issuing a new one.
-    require(['prepare', 'countdown', 'running', 'finish'].includes(ph), 'Отменять нечего: забег участника не начат.');
+    require(['prepare', 'countdown', 'running', 'finish'].includes(eff), 'Отменять нечего: забег участника не начат.');
     const t = cur();
-    if (ph !== 'prepare') {
+    if (eff !== 'prepare') {
       t.times[i] = null;
       t.dns[i] = false;
       if (s.attempt && s.accepted?.[s.attempt]) {
@@ -621,13 +638,37 @@ export function action(s: State, cmd: string, d: ActionData): void {
       } else retire(s);
     }
     s.attempt = null;
-    flow(s, i === 0 ? 'ready' : 'first');
+    go(i === 0 ? 'ready' : 'first');
+  } else if (cmd === 'withdraw') {
+    // Remarks 15.12: «Участник выбыл» — any runner of the called pair, before the start or during the run,
+    // without going back to the start gate. The other runner wins the pair (both out — the pair closes empty).
+    require(['ready', 'prepare', 'countdown', 'running', 'first'].includes(eff), 'Выбывание отмечается до старта или во время забега.');
+    const t = cur();
+    const idx = Number(d.slot);
+    require(idx === 0 || idx === 1, 'Выберите участника.');
+    require(slots(s, t)[idx], 'Слот пуст.');
+    require(!t.dns[idx], 'Участник уже выбыл.');
+    require(t.times[idx] == null, 'Участник уже пробежал.');
+    const runningNow = ['countdown', 'running'].includes(eff) && s.slot === idx;
+    if (runningNow) {
+      retire(s);
+      s.attempt = null;
+    }
+    t.dns[idx] = true;
+    const other = 1 - idx;
+    const otherPending = Boolean(slots(s, t)[other]) && !t.dns[other] && t.times[other] == null;
+    if (!otherPending) {
+      s.slot = idx;
+      go('compare');
+    } else if (idx === 0) {
+      // Runner 1 is out: runner 2 is next («Между забегами» → «Приготовить участника 2»).
+      s.slot = 0;
+      go('first');
+    }
+    // idx === 1 while runner 1 is still before/in the run: the current flow goes on, the result skips runner 2.
   } else if (cmd === 'cancel_pair') {
     // Extension: cancel all runs of the called pair and return it to the queue.
-    require(
-      ['ready', 'prepare', 'countdown', 'running', 'finish', 'first', 'compare', 'ko'].includes(ph),
-      'Нет активной пары для отмены.'
-    );
+    require(PAIR_PHASES.includes(eff), 'Нет активной пары для отмены.');
     const t = cur();
     retire(s);
     for (const [aid, mid] of Object.entries(s.accepted ?? {})) {
@@ -641,6 +682,7 @@ export function action(s: State, cmd: string, d: ActionData): void {
     s.current = null;
     s.attempt = null;
     s.slot = 0;
+    s.previous = null;
     flow(s, 'queue');
   } else if (cmd === 'ko') {
     require(ph === 'compare' && m && infer(s, m)[0], 'Сначала определите исход пары.');
@@ -649,8 +691,11 @@ export function action(s: State, cmd: string, d: ActionData): void {
     require(ph === 'compare' || ph === 'ko', 'Сначала покажите сравнение.');
     finishPair(s, cur());
   } else if (cmd === 'standby') {
-    require(['queue', 'ready', 'first', 'winner', 'podium', 'end'].includes(ph), 'Дождитесь окончания забега.');
+    // Remarks 15.12: Idle is available in any phase, also during a countdown or a run (the attempt goes on
+    // underneath; its finish is kept and shown after «Вернуться»).
+    require(ph !== 'standby', 'Режим ожидания уже включён.');
     s.previous = ph;
+    s.previousSince = s.since;
     flow(s, 'standby');
   } else if (cmd === 'board') {
     // Extension: «Сменить М/Ж» — flip the division shown on the bracket/leaderboard.
@@ -662,8 +707,12 @@ export function action(s: State, cmd: string, d: ActionData): void {
     flow(s, 'standby');
   } else if (cmd === 'resume') {
     require(ph === 'standby', 'Эфир уже активен.');
-    flow(s, s.previous ?? 'queue');
+    const back = s.previous ?? (s.locked ? 'queue' : s.matches.length ? 'draft' : 'registration');
+    const keep = ['countdown', 'running'].includes(back) ? s.previousSince : null;
+    flow(s, back);
+    if (keep != null) s.since = keep; // the countdown / run clock keeps going
     s.previous = null;
+    s.previousSince = null;
   } else if (cmd === 'podium') {
     require(ph === 'winner' && m?.stage === '2', 'Зачёт ещё не завершён.');
     flow(s, 'podium');
@@ -675,7 +724,7 @@ export function action(s: State, cmd: string, d: ActionData): void {
     // Extension (brief 14.12): «Победитель среди мужчин / женщин», «Idle завершения ивента».
     const scene = d.scene == null ? null : String(d.scene);
     require(scene === null || FINALES.includes(scene as Finale), 'Неизвестная сцена финала.');
-    require(!['prepare', 'countdown', 'running', 'finish', 'compare', 'ko'].includes(ph), 'Дождитесь окончания забега.');
+    require(!['prepare', 'countdown', 'running', 'finish', 'compare', 'ko'].includes(eff), 'Дождитесь окончания забега.');
     if (scene === 'winner-male' || scene === 'winner-female') {
       const g: Gender = scene === 'winner-male' ? 'male' : 'female';
       const final = s.matches.find((x) => x.g === g && x.stage === '2');
@@ -704,6 +753,11 @@ export function advance(s: State): boolean {
     flow(s, 'running');
     return true;
   }
+  if (s.phase === 'standby' && s.previous === 'countdown' && now() - (s.previousSince ?? s.since) >= s.countdown) {
+    s.previous = 'running';
+    s.previousSince = (s.previousSince ?? s.since) + s.countdown;
+    return true;
+  }
   if (s.phase === 'compare' && s.autoWinner && now() - s.since >= COMPARE_SECONDS) {
     const m = match(s, s.current);
     if (!m || !infer(s, m)[0]) {
@@ -727,7 +781,7 @@ export function view(s: State): View {
   const flip = s.boardFlip ?? 0;
   // Idle between the two runners of a pair shows the pair's own division (with the first runner's time); only Idle
   // between pairs alternates М/Ж every BOARD_SECONDS.
-  const betweenRunners = s.phase === 'standby' && (s.previous === 'first' || s.previous === 'ready') && Boolean(current);
+  const betweenRunners = s.phase === 'standby' && PAIR_PHASES.includes(s.previous as Phase) && Boolean(current);
   const rotating = s.phase === 'standby' && !betweenRunners;
   const base = rotating || !current ? 0 : QUEUE_GENDERS.indexOf(current.g);
   const turns = rotating && BOARD_SECONDS ? Math.floor((now() - s.since) / BOARD_SECONDS) : 0;

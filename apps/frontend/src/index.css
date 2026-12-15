@@ -1,7 +1,9 @@
+@import './styles/proximaNova.css';
+
 /*
  * Font setup
  * - Druk Wide Cyr: woff2 per weight in /public/assets/fonts (see fonts/README.md).
- * - Text UI uses system fonts; do not depend on locally installed commercial faces.
+ * - Proxima Nova: licensed woff2 in /public/assets/fonts/proxima-nova, declared in styles/proximaNova.css.
  * - Oswald: self-hosted via @fontsource/oswald (imported in main.tsx), used as fallback.
  */
 @font-face {

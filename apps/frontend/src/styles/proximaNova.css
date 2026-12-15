@@ -1,0 +1,50 @@
+/*
+ * Proxima Nova (licensed, self-hosted). Files: /public/assets/fonts/proxima-nova/*.woff2
+ * See public/assets/fonts/proxima-nova/README.md.
+ *
+ * The licensed set has no Medium (500) or Semibold (600). They are not declared on purpose:
+ * CSS font matching then renders 500 with Regular (400) and 600 with Bold (700).
+ * Light (300) is not declared because that file has no Cyrillic; 300 renders with Regular.
+ */
+@font-face {
+  font-family: 'Proxima Nova';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/assets/fonts/proxima-nova/ProximaNova-Regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Proxima Nova';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/assets/fonts/proxima-nova/ProximaNova-Bold.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Proxima Nova';
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/assets/fonts/proxima-nova/ProximaNova-BoldItalic.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Proxima Nova';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('/assets/fonts/proxima-nova/ProximaNova-ExtraBold.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Proxima Nova';
+  font-style: normal;
+  font-weight: 900;
+  font-display: swap;
+  src: url('/assets/fonts/proxima-nova/ProximaNova-Black.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Proxima Nova';
+  font-style: italic;
+  font-weight: 900;
+  font-display: swap;
+  src: url('/assets/fonts/proxima-nova/ProximaNova-BlackItalic.woff2') format('woff2');
+}

@@ -379,24 +379,24 @@ test('meeting 12.12: one alternating М/Ж queue per stage; board flips in stand
   assert.equal(r16.length, 16);
   assert.deepEqual(
     r16.map((m) => m.g),
-    Array.from({ length: 16 }, (_, k) => (k % 2 ? 'female' : 'male'))
+    Array.from({ length: 16 }, (_, k) => (k % 2 ? 'male' : 'female'))
   );
   let v = act(svc, 'lock');
   assert.equal(v.matches.filter((m) => m.available).length, 16);
   // moving a pair keeps the alternation: it swaps with the next pair of the same division
   // (only in draft, so check move on a fresh draw)
   act(svc, 'call');
-  assert.equal(svc.read().matches.find((m) => m.id === svc.state.current)!.g, 'male');
-  assert.equal(svc.read().board, 'male');
+  assert.equal(svc.read().matches.find((m) => m.id === svc.state.current)!.g, 'female', 'remarks 15.12: women first');
+  assert.equal(svc.read().board, 'female');
   runPair(svc, 250, 260);
   act(svc, 'close_pair');
   v = act(svc, 'call');
-  assert.equal(v.matches.find((m) => m.id === v.current)!.g, 'female');
-  assert.equal(v.board, 'female');
+  assert.equal(v.matches.find((m) => m.id === v.current)!.g, 'male');
+  assert.equal(v.board, 'male');
   act(svc, 'standby');
-  assert.equal(svc.read().board, 'female', 'idle between runners keeps the pair division');
+  assert.equal(svc.read().board, 'male', 'idle between runners keeps the pair division');
   svc.state.since -= engine.BOARD_SECONDS * 3;
-  assert.equal(svc.read().board, 'female');
+  assert.equal(svc.read().board, 'male');
   act(svc, 'resume');
   runPair(svc, 250, 260);
   act(svc, 'close_pair');
@@ -422,7 +422,7 @@ test('move in draft swaps with the neighbour of the same division and stage', ()
   assert.equal(ids[2], m1.id);
   assert.deepEqual(
     svc.state.matches.slice(0, 16).map((m) => m.g),
-    Array.from({ length: 16 }, (_, k) => (k % 2 ? 'female' : 'male'))
+    Array.from({ length: 16 }, (_, k) => (k % 2 ? 'male' : 'female'))
   );
 });
 
@@ -486,7 +486,7 @@ test('public running order: current stage pairs in М/Ж queue order, names only
   let o = orderView(svc.read());
   assert.equal(o.stageLabel, '1/8 финала');
   assert.equal(o.pairs.length, 16);
-  assert.deepEqual(o.pairs.slice(0, 4).map((p) => p.gender), ['male', 'female', 'male', 'female']);
+  assert.deepEqual(o.pairs.slice(0, 4).map((p) => p.gender), ['female', 'male', 'female', 'male']);
   assert.equal(o.pairs[0].status, 'next');
   assert.ok(!JSON.stringify(o).includes('+7'), 'no phones in the public order');
   act(svc, 'call');
@@ -555,13 +555,14 @@ test('public bracket for the big screen: both divisions, next per division, time
   assert.equal(women().stages[0].matches[0].status, 'next', '«Далее» is per division');
   assert.ok(!JSON.stringify(b).includes('+7'), 'no phones on the public screen');
 
-  act(svc, 'call');
+  act(svc, 'call', { id: svc.read().matches.find((m) => m.g === 'male' && m.available)!.id });
   act(svc, 'start');
   b = bracketView(svc.read());
   assert.equal(b.board, 'male', 'the running pair’s division is shown');
   assert.equal(men().stages[0].matches[0].status, 'current');
   assert.equal(men().subtitle, '1/8 финала / Мужчины / пара 1 из 8');
   assert.equal(b.live?.label, 'Мужчины / 1/8 / пара 1');
+  assert.equal(b.live?.mode, 'now');
   assert.deepEqual(b.live?.runners.map((r) => [r.state, r.caption]), [
     ['start', 'На старте'],
     ['waiting', 'Бежит вторым'],
@@ -594,7 +595,11 @@ test('public bracket for the big screen: both divisions, next per division, time
   assert.equal(b.live?.done, true, 'the finished pair stays in the widget until the operator moves on');
   assert.equal(b.live?.runners[0].caption, 'Победил в паре');
   act(svc, 'standby');
-  assert.equal(bracketView(svc.read()).live, null, 'no widget between pairs');
+  b = bracketView(svc.read());
+  assert.equal(b.live?.mode, 'next', 'between pairs the widget shows the next pair of the queue');
+  assert.equal(b.live?.label, 'Женщины / 1/8 / пара 1');
+  assert.equal(b.live?.runners[1].caption, 'Стартует второй');
+  assert.equal(b.live?.next?.label, 'Женщины / 1/8 / пара 2', 'queue Ж1 → М1 → Ж2 → М2: after Ж1 comes Ж2 (М1 already played)');
   assert.equal(bracketView(svc.read()).scene, null);
   (svc.state as unknown as { finale: string }).finale = 'winner-female';
   b = bracketView(svc.read());
@@ -603,14 +608,14 @@ test('public bracket for the big screen: both divisions, next per division, time
   assert.equal(b.live, null);
 });
 
-test('event finale: winner М / winner Ж after each final, event-end idle after all races; cleared by new tournament', () => {
+test('event finale: winner Ж / winner М after each final (women’s final first), event-end idle after all races; cleared by new tournament', () => {
   const svc = new KnockoutService(null);
   const rows = ['Фамилия;Имя;Пол'];
   for (let i = 1; i <= 16; i++) rows.push(`М${i};И;М`, `Ж${i};И;Ж`);
   act(svc, 'csv', { csv: rows.join('\n') });
   act(svc, 'draw', { countdown: 5 });
   act(svc, 'lock');
-  assert.throws(() => act(svc, 'finale', { scene: 'winner-male' }), /мужчин/);
+  assert.throws(() => act(svc, 'finale', { scene: 'winner-female' }), /женщин/);
   let guard = 0;
   while (guard++ < 40) {
     const v = svc.read();
@@ -618,15 +623,16 @@ test('event finale: winner М / winner Ж after each final, event-end idle after
     if (v.phase === 'winner' && v.matches.find((m) => m.id === v.current)!.stage !== '2') act(svc, 'close_pair');
     act(svc, 'call');
     runPair(svc, 200 + guard, 300);
-    // after the men's final (women's still pending) the men's winner scene is available
+    // after the women's final (men's still pending) the women's winner scene is available
     const cur = svc.read().matches.find((m) => m.id === svc.state.current)!;
-    if (cur.stage === '2' && cur.g === 'male') {
+    if (cur.stage === '2' && cur.g === 'female') {
       assert.equal(svc.read().racesFinished, false);
       assert.throws(() => act(svc, 'finale', { scene: 'end' }), /пары/);
-      const w = act(svc, 'finale', { scene: 'winner-male' });
+      assert.throws(() => act(svc, 'finale', { scene: 'winner-male' }), /мужчин/);
+      const w = act(svc, 'finale', { scene: 'winner-female' });
       assert.equal(w.phase, 'podium');
-      assert.equal(w.finale, 'winner-male');
-      assert.equal(orderView(w).finale, 'winner-male');
+      assert.equal(w.finale, 'winner-female');
+      assert.equal(orderView(w).finale, 'winner-female');
     }
   }
   let v = svc.read();
@@ -655,4 +661,94 @@ test('event finale: winner М / winner Ж after each final, event-end idle after
   v = act(svc, 'new');
   assert.equal(v.finale, null);
   assert.equal(v.racesFinished, false);
+});
+
+test('remarks 15.12: «Участник выбыл» before the start and during the run, without going back to the start', () => {
+  // runner 1 withdraws during his run → the attempt is retired, runner 2 is next
+  let svc = lockedMale16();
+  act(svc, 'call');
+  act(svc, 'start');
+  let v = expireCountdown(svc);
+  assert.equal(v.phase, 'running');
+  const late = v.attempt!;
+  v = act(svc, 'withdraw', { slot: 0 });
+  assert.equal(v.phase, 'first');
+  assert.equal(v.attempt, null);
+  let m = v.matches.find((x) => x.id === v.current)!;
+  assert.deepEqual(m.dns, [true, false]);
+  assert.deepEqual(svc.runResult({ runSessionId: late, resultTime: 250, distance: 1000 }), { accepted: true, ignored: true });
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  svc.runResult({ runSessionId: v.attempt, resultTime: 260, distance: 1000 });
+  act(svc, 'result');
+  v = act(svc, 'winner');
+  m = v.matches.find((x) => x.id === v.current)!;
+  assert.equal(m.winner, m.people[1]);
+
+  // runner 2 withdraws while runner 1 is in the countdown → runner 1 goes on, then straight to the result
+  svc = lockedMale16();
+  act(svc, 'call');
+  act(svc, 'start');
+  v = act(svc, 'withdraw', { slot: 1 });
+  assert.equal(v.phase, 'countdown', 'runner 1 keeps running');
+  v = expireCountdown(svc);
+  svc.runResult({ runSessionId: v.attempt, resultTime: 255, distance: 1000 });
+  v = act(svc, 'result');
+  assert.equal(v.phase, 'compare', 'no second run');
+  m = v.matches.find((x) => x.id === v.current)!;
+  assert.equal(act(svc, 'winner').matches.find((x) => x.id === m.id)!.winner, m.people[0]);
+
+  // before the start of runner 2 («Между забегами»)
+  svc = lockedMale16();
+  act(svc, 'call');
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  svc.runResult({ runSessionId: v.attempt, resultTime: 255, distance: 1000 });
+  act(svc, 'result');
+  assert.throws(() => act(svc, 'withdraw', { slot: 0 }), /пробежал/);
+  assert.equal(act(svc, 'withdraw', { slot: 1 }).phase, 'compare');
+});
+
+test('remarks 15.12: Idle is available in any phase; the run goes on underneath and «Вернуться» restores it', () => {
+  const svc = new KnockoutService(null);
+  let v = act(svc, 'standby');
+  assert.equal(v.phase, 'standby');
+  assert.equal(act(svc, 'resume').phase, 'registration');
+  act(svc, 'csv', { csv: venueCsv, division: 'male' });
+  act(svc, 'draw', {});
+  assert.equal(act(svc, 'standby').phase, 'standby');
+  assert.equal(act(svc, 'resume').phase, 'draft');
+  act(svc, 'lock');
+  act(svc, 'call');
+  act(svc, 'start');
+  v = act(svc, 'standby');
+  assert.equal(v.previous, 'countdown');
+  assert.equal(v.board, 'male', 'idle during a pair shows the pair division');
+  svc.state.previousSince! -= svc.state.countdown + 1;
+  v = svc.read();
+  assert.equal(v.previous, 'running', 'the countdown ends underneath Idle');
+  assert.deepEqual(svc.runResult({ runSessionId: v.attempt, resultTime: 250, distance: 1000 }), { accepted: true });
+  v = svc.read();
+  assert.equal(v.phase, 'standby');
+  assert.equal(v.previous, 'finish');
+  v = act(svc, 'resume');
+  assert.equal(v.phase, 'finish');
+  assert.equal(v.matches.find((x) => x.id === v.current)!.times[0], 250000);
+  // Idle during the run, «Вернуться» keeps the run clock
+  act(svc, 'result');
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  const since = v.since;
+  act(svc, 'standby');
+  v = act(svc, 'resume');
+  assert.equal(v.phase, 'running');
+  assert.equal(v.since, since);
+  // Idle → withdraw underneath → «Вернуться» shows the result
+  act(svc, 'standby');
+  v = act(svc, 'withdraw', { slot: 1 });
+  assert.equal(v.phase, 'standby');
+  assert.equal(v.previous, 'compare');
+  assert.equal(act(svc, 'resume').phase, 'compare');
+  assert.equal(act(svc, 'standby').phase, 'standby');
+  assert.throws(() => act(svc, 'standby'), /уже/);
 });
