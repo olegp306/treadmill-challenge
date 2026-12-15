@@ -1,20 +1,21 @@
-# Release notes 0.11.0 — правки для трансляции, iPad-дашборд, шрифт Proxima Nova
+# Release notes 0.11.0 — правки пульта, большой экран для трансляции, iPad-дашборд, шрифт Proxima Nova
 
-Ссылки: [PR #14](https://github.com/olegp306/treadmill-challenge/pull/14) · [PR #15](https://github.com/olegp306/treadmill-challenge/pull/15) · [PR #16](https://github.com/olegp306/treadmill-challenge/pull/16) · [релиз v0.11.0](https://github.com/olegp306/treadmill-challenge/releases/tag/v0.11.0) · [изменения v0.10.0…v0.11.0](https://github.com/olegp306/treadmill-challenge/compare/v0.10.0...v0.11.0)
+Ссылки: [PR #14](https://github.com/olegp306/treadmill-challenge/pull/14) · [PR #15](https://github.com/olegp306/treadmill-challenge/pull/15) · [PR #16](https://github.com/olegp306/treadmill-challenge/pull/16) · [PR #18](https://github.com/olegp306/treadmill-challenge/pull/18) · [релиз v0.11.0](https://github.com/olegp306/treadmill-challenge/releases/tag/v0.11.0) · [изменения v0.10.0…v0.11.0](https://github.com/olegp306/treadmill-challenge/compare/v0.10.0...v0.11.0)
 
 ## Что нового
 
+- **Пульт** (замечания 15.12): очередь начинается с женщин и заканчивается мужчинами (Ж1, М1, Ж2, М2 …, женский финал раньше мужского). «Режим ожидания (Idle)» доступен всегда, даже во время забега: забег продолжается, финиш сохраняется, «Вернуться в эфир» возвращает без сброса таймера. Кнопка «Участник выбыл» у каждого участника до старта и во время забега вместо «Не явился».
 - **Большой экран** (`/leaderboard/screen`): виджет очереди виден всё время забегов («Сейчас бежит» во время пары, «Далее» между парами). Фамилии с инициалом, длинные прокручиваются бегущей строкой, правая половина сетки зеркальная, неявка красным «DNF». Типографика ближе к Figma.
 - **Дашборд для iPad** (`/leaderboard/knockout`): верхние вкладки и «На главную» снова нажимаются. Имена «Фамилия И.», время целыми секундами, длинные имена не вылезают из виджета.
 - **Шрифт Proxima Nova** подключён из лицензионного комплекта вместо заглушки Oswald на всех экранах.
 
 ## Для TouchDesigner
 
-API и поля не менялись.
+Новая команда пульта `withdraw {slot}` и поведение Idle во время забега описаны в [docs/knockout-touchdesigner-ru.md](knockout-touchdesigner-ru.md), пункты 15 и 16. Поля `/api/td` не менялись.
 
 ## Проверка
 
-- `pnpm --filter backend test`: 38/38, `vite build` frontend и remote-frontend проходят.
-- Playwright: демо-сцены большого экрана и iPad-дашборда без ошибок, Proxima Nova загружается.
+- `pnpm --filter backend test`: 40/40, `vite build` frontend и remote-frontend проходят.
+- Сквозной прогон через API на живом бэкенде: 30 пар обоих зачётов в порядке Ж/М, выбывание до старта и во время забега, Idle во время забега с финишем от дорожки, три кнопки финала. Большой экран и iPad на живых данных без ошибок на странице.
 
 Обновление на площадке — как раньше, по [docs/deploy-release-ru.md](deploy-release-ru.md), тег `v0.11.0`.

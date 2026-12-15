@@ -599,7 +599,7 @@ test('public bracket for the big screen: both divisions, next per division, time
   assert.equal(b.live?.mode, 'next', 'between pairs the widget shows the next pair of the queue');
   assert.equal(b.live?.label, 'Женщины / 1/8 / пара 1');
   assert.equal(b.live?.runners[1].caption, 'Стартует второй');
-  assert.equal(b.live?.next?.label, 'Мужчины / 1/8 / пара 2');
+  assert.equal(b.live?.next?.label, 'Женщины / 1/8 / пара 2', 'queue Ж1 → М1 → Ж2 → М2: after Ж1 comes Ж2 (М1 already played)');
   assert.equal(bracketView(svc.read()).scene, null);
   (svc.state as unknown as { finale: string }).finale = 'winner-female';
   b = bracketView(svc.read());

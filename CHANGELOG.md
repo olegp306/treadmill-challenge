@@ -37,9 +37,10 @@ Format: `[MAJOR.MINOR.PATCH]` — SemVer-ish (see `docs/VERSIONING.md`).
 
 ### Verification
 
-- `pnpm --filter backend test`: 38/38. `vite build` frontend и remote-frontend проходят, все 6 woff2 попадают в `dist`.
+- `pnpm --filter backend test`: 40/40. Ожидание в тесте большого экрана обновлено под новый порядок очереди Ж1 → М1 → Ж2. `vite build` frontend и remote-frontend проходят, все 6 woff2 попадают в `dist`.
 - `tsc -b` во frontend падает на тех же 5 ошибках, что и на `main` до релиза (типы `vitest` и `node:path` в тестовых файлах), `pnpm --filter remote-backend test` не стартует так же, как на `main` (несовместимость vitest 4 и vite 5). Новых ошибок нет.
 - Playwright на собранной версии: большой экран `?demo=live|next|final|winner-female|end` и iPad-дашборд (вкладки Ж, М, Очередь, финальный режим) без ошибок на странице, Proxima Nova 400 и 700 в статусе `loaded`. Вкладки iPad переключаются касанием в эмуляции iPad Pro 11.
+- Сквозной прогон через API на живом бэкенде: CSV на 32 участника, жеребьёвка, все 30 пар в порядке Ж16 М16 … Ж2 М2, выбывание второго участника до старта и первого во время забега, Idle во время забега с финишем от дорожки и «Вернуться в эфир», затем «Победитель Ж», «Победитель М», «Idle завершения ивента». Большой экран и iPad на живых данных без ошибок на странице.
 
 ## [0.10.0] - 2026-12-14
 
