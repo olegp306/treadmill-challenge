@@ -36,6 +36,12 @@ export class KnockoutService {
         this.state.rev += 1;
         this.save(this.state);
       }
+      if (this.state.phase === 'standby' && ['countdown', 'running'].includes(this.state.previous ?? '')) {
+        this.state.previous = this.state.slot ? 'first' : 'ready';
+        this.state.attempt = null;
+        this.state.rev += 1;
+        this.save(this.state);
+      }
     }
     this.state.tournamentId ??= `ko-${engine.uid()}`;
     // Migrate legacy statuses (absent / reserve / out) to the two-state model.
@@ -72,7 +78,12 @@ export class KnockoutService {
   }
 
   read(): View {
-    if (this.state.phase === 'countdown' || (this.state.phase === 'compare' && this.state.autoWinner)) {
+    const s = this.state;
+    if (
+      s.phase === 'countdown' ||
+      (s.phase === 'compare' && s.autoWinner) ||
+      (s.phase === 'standby' && s.previous === 'countdown')
+    ) {
       const next = structuredClone(this.state);
       if (engine.advance(next)) {
         const from = this.state.rev;
@@ -119,7 +130,8 @@ export class KnockoutService {
     // outcome, not an error: the attempt is cancelled and the runner goes back to the start gate.
     const technical = Number(data.resultTime) >= 9999 || Number(data.distance ?? 0) < 1000;
     if (technical) {
-      engine.require(rid === s.attempt && ['countdown', 'running'].includes(s.phase), 'Попытка уже сменилась.');
+      const phase = s.phase === 'standby' ? s.previous : s.phase;
+      engine.require(rid === s.attempt && ['countdown', 'running'].includes(phase ?? ''), 'Попытка уже сменилась.');
       this.dispatch({ cmd: 'abort', rev: s.rev });
       return { accepted: true, aborted: true };
     }

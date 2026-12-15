@@ -9,6 +9,15 @@ Format: `[MAJOR.MINOR.PATCH]` — SemVer-ish (see `docs/VERSIONING.md`).
 
 ## [Unreleased]
 
+### Changed
+
+- **Очередь начинается с женщин и заканчивается мужчинами** (замечания 15.12): Ж1, М1, Ж2, М2 … в каждой стадии, финал женщин перед финалом мужчин. Отменяет решение 12.12 «начинать с мужской пары». Действует для новой жеребьёвки.
+- **«Режим ожидания (Idle)» доступен всегда**, в том числе до жеребьёвки и во время отсчёта и забега. Забег под Idle продолжается, финиш с дорожки сохраняется; «Вернуться в эфир · …» возвращает туда, откуда ушли, таймер забега не сбрасывается.
+
+### Added
+
+- **«Участник выбыл»** у каждого участника пары до его старта и во время забега, без возврата к старту. Текущая попытка отменяется, победа достаётся сопернику. Заменяет кнопку «Не явился». Команда `withdraw`, см. [docs/knockout-touchdesigner-ru.md](docs/knockout-touchdesigner-ru.md), пункты 15 и 16.
+
 ## [0.10.0] - 2026-12-14
 
 Ссылки: [PR #11](https://github.com/olegp306/treadmill-challenge/pull/11) · [PR #12](https://github.com/olegp306/treadmill-challenge/pull/12) · [PR #13](https://github.com/olegp306/treadmill-challenge/pull/13) · [релиз v0.10.0](https://github.com/olegp306/treadmill-challenge/releases/tag/v0.10.0) · [изменения v0.9.0…v0.10.0](https://github.com/olegp306/treadmill-challenge/compare/v0.9.0...v0.10.0) · [финал мероприятия для TD](docs/knockout-touchdesigner-ru.md#финал-мероприятия-что-делать-в-td-с-0100)
