@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Bracket, BracketDivision, BracketMatch, Gender } from '../big-screen/bracketData';
 import type { KnockoutOrder, KnockoutOrderPair } from '../leaderboard/KnockoutOrderBoard';
 import {
@@ -44,7 +44,7 @@ type Geometry = {
 
 /** Figma frames «iPad | Лидерборд Ж | с виджетом» (live) and «iPad | Лидерборд | Женщины» (final). */
 const GEOMETRY: Record<EventMode, Geometry> = {
-  live: { r16: [560, 753, 945, 1137], r8: [656, 1041], r4: 849, medal: 824, labels: 490, footer: 1283 },
+  live: { r16: [560, 753, 945, 1137], r8: [656, 1041], r4: 849, medal: 824, labels: 474, footer: 1283 },
   final: { r16: [452, 664, 876, 1088], r8: [558, 981], r4: 770, medal: 745, labels: 370, footer: 1262 },
 };
 const COLS = {
@@ -102,18 +102,48 @@ const initial = (r: Named) => {
 };
 /** «Фамилия И.» everywhere on the dashboard (Oleg, 15.12): surname first, then the initial. */
 const shortName = (r: Named) => (r?.lastName ? [r.lastName, initial(r)].filter(Boolean).join(' ') : '—');
-/** Whole seconds only: «4:21.37» / «4:21,4» → «4:21». */
-const wholeSeconds = (t: string | null) => (t ? t.replace(/^(\d+:\d{2})[.,]\d+$/, '$1') : t);
+/** The engine marks a no-show as «н/я»; like the big screen, the dashboard shows a red «DNF» everywhere. */
+const isDnf = (t: string | null | undefined) => t === 'н/я';
+/** Whole seconds only: «4:21.37» / «4:21,4» → «4:21»; a no-show → «DNF». */
+const wholeSeconds = (t: string | null) => (isDnf(t) ? 'DNF' : t ? t.replace(/^(\d+:\d{2})[.,]\d+$/, '$1') : t);
+/** Class for a time label: red bold «DNF». */
+const dnfClass = (t: string | null | undefined) => (isDnf(t) ? ' kd-dnf' : '');
 
-/** Surname (shrinks with an ellipsis) + initial (always visible), for the narrow bracket cells. */
+/**
+ * «Фамилия И.» that always keeps the initial: when it does not fit, the surname is cut so that the text reads
+ * «КОЗЛОВ-КОНСТ… А.» — the ellipsis sits right before the initial, with a single space (no CSS-ellipsis gap).
+ */
 function NameParts({ r }: { r: Named }) {
-  if (!r?.lastName) return <span className="kd-name">–</span>;
-  const i = initial(r);
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const last = r?.lastName ?? '';
+  const ini = initial(r);
+  const full = last ? [last, ini].filter(Boolean).join(' ') : '–';
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      el.textContent = full;
+      if (!last || el.scrollWidth <= el.clientWidth + 0.5) return;
+      const cut = (k: number) => `${last.slice(0, k).replace(/[\s-]+$/, '')}…${ini ? ` ${ini}` : ''}`;
+      let lo = 1;
+      let hi = last.length - 1;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        el.textContent = cut(mid);
+        if (el.scrollWidth <= el.clientWidth + 0.5) lo = mid;
+        else hi = mid - 1;
+      }
+      el.textContent = cut(lo);
+    };
+    fit();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fit) : null;
+    ro?.observe(el);
+    void document.fonts?.ready.then(fit);
+    return () => ro?.disconnect();
+  }, [full, last, ini]);
   return (
-    <span className="kd-name">
-      <span className="kd-surname">{r.lastName}</span>
-      {i ? <span className="kd-initial">{i}</span> : null}
-    </span>
+    // Text is set by the effect only (React renders no children here), so the DOM edits never fight React.
+    <span className="kd-name" ref={ref} title={full} />
   );
 }
 
@@ -143,7 +173,7 @@ function Cell({ g, match, stage, final }: { g: Geometry; match: BracketMatch; st
             >
               <span className="kd-num">{i + 1}</span>
               <NameParts r={r} />
-              {r.time ? <span className={`kd-time${live ? ' kd-time--live' : ''}`}>{wholeSeconds(r.time)}</span> : null}
+              {r.time ? <span className={`kd-time${live ? ' kd-time--live' : ''}${dnfClass(r.time)}`}>{wholeSeconds(r.time)}</span> : null}
             </div>
           );
         })}
@@ -212,7 +242,7 @@ function runnerLabel(pair: LivePair, i: number, phase: string): string {
     if (phase === 'finish') return 'Финиширует';
     return 'Готовится к старту';
   }
-  if (r.time === 'н/я') return 'Не явил' + (f ? 'ась' : 'ся');
+  if (isDnf(r.time)) return f ? 'Не вышла на старт' : 'Не вышел на старт';
   if (r.time) {
     if (pair.activeIndex == null && pair.winnerIndex === i) return f ? 'Победительница пары' : 'Победитель пары';
     return i === 0 ? (f ? 'Финишировала первой' : 'Финишировал первым') : f ? 'Финишировала второй' : 'Финишировал вторым';
@@ -254,7 +284,7 @@ function Widget({ bracket, order }: { bracket: Bracket | null; order: KnockoutOr
     );
     const time = (i: number) => {
       const t = wholeSeconds(pair.runners[i].time);
-      return t ? <div className={`kd-big-time${pair.winnerIndex != null && pair.winnerIndex !== i ? ' kd-big-time--dim' : ''}`}>{t}</div> : null;
+      return t ? <div className={`kd-big-time${pair.winnerIndex != null && pair.winnerIndex !== i ? ' kd-big-time--dim' : ''}${dnfClass(pair.runners[i].time)}`}>{t}</div> : null;
     };
     body = (
       <>
@@ -362,7 +392,7 @@ function QueueView({ bracket, order, pairMinutes }: { bracket: Bracket | null; o
                       {i === 1 ? <span className="kd-qsep">/</span> : null}
                       <span className="kd-qord">{i + 1}</span>
                       {p.runners[i]?.lastName ? shortName(p.runners[i]) : 'Ожидает соперника'}
-                      {time ? <span className={`kd-qtime${p.status === 'current' ? ' kd-qtime--live' : ''}`}>{time}</span> : null}
+                      {time ? <span className={`kd-qtime${p.status === 'current' ? ' kd-qtime--live' : ''}${dnfClass(m?.runners[i]?.time)}`}>{time}</span> : null}
                     </span>
                   );
                 })}

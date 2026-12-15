@@ -411,23 +411,11 @@
 .kd-name {
   flex: 1;
   min-width: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 0.3em;
   overflow: hidden;
+  white-space: nowrap;
   font-size: calc(24 * var(--u));
   letter-spacing: 0.04em;
   text-transform: uppercase;
-}
-.kd-surname {
-  flex: 0 1 auto;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.kd-initial {
-  flex: none;
 }
 .kd-time {
   flex: none;
@@ -670,4 +658,14 @@
   background: transparent;
   border: calc(2 * var(--u)) dashed rgba(255, 255, 255, 0.7);
   color: #fff;
+}
+
+/* No-show: red «DNF» everywhere, also in a dimmed (lost) row — as on the big screen. */
+.kd-dnf,
+.kd-row--lost .kd-dnf,
+.kd-qrunner--lost .kd-dnf,
+.kd-big-time--dim.kd-dnf {
+  color: var(--red);
+  font-weight: 700;
+  letter-spacing: 0.04em;
 }
