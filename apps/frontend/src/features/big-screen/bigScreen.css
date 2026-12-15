@@ -1,23 +1,12 @@
 /*
  * Big immersive screen (1K Knockout bracket). Sizes are Figma pixels × var(--u), see BigBracketScreen.tsx.
- * Proxima Nova is used when it is installed on the display PC; otherwise Montserrat (bundled, OFL) — the
- * ProximaNova-*.woff2 files in public/ are Oswald placeholders and would look condensed here.
+ * Text: self-hosted Proxima Nova (styles/proximaNova.css); Montserrat stays as a fallback.
  */
-@font-face {
-  font-family: 'BigScreen Sans';
-  font-weight: 400;
-  src: local('Proxima Nova'), local('ProximaNova-Regular'), local('Proxima Nova Regular');
-}
-@font-face {
-  font-family: 'BigScreen Sans';
-  font-weight: 700;
-  src: local('Proxima Nova Bold'), local('ProximaNova-Bold');
-}
 
 .bs-root {
   --red: #e6233a;
   --top: #060608;
-  --sans: 'BigScreen Sans', 'Montserrat', 'Helvetica Neue', Arial, sans-serif;
+  --sans: 'Proxima Nova', 'Montserrat', 'Helvetica Neue', Arial, sans-serif;
   --wide: 'Druk Wide Cyr', 'Montserrat', sans-serif;
   position: fixed;
   inset: 0;

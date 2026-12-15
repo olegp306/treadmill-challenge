@@ -1,20 +1,27 @@
-# Proxima Nova font files
+# Proxima Nova (лицензионные файлы)
 
-Proxima Nova is a commercial font. Do not commit files from random npm packages or web mirrors here unless they are covered by the project license.
+Proxima Nova — коммерческий шрифт. Здесь лежат woff2, сконвертированные из лицензионного комплекта (декабрь 2026). Не заменяйте их файлами из npm-пакетов или зеркал.
 
-Temporary note: until the licensed files arrive from design, the current `ProximaNova-*.woff2` files are safe placeholder aliases copied from the project dependency `@fontsource/oswald`. Replace them in-place with the licensed Proxima Nova files using the same filenames below.
+`@font-face` объявлены один раз в `apps/frontend/src/styles/proximaNova.css`, этот файл подключается из `apps/frontend/src/index.css`. Remote-frontend импортирует тот же `index.css` и берёт `public` из `apps/frontend/public`, поэтому отдельной копии в `apps/remote-frontend/public` нет.
 
-Put the licensed `woff2` files into this folder using these exact names:
+| Файл | font-weight | font-style | Исходник |
+| --- | --- | --- | --- |
+| `ProximaNova-Regular.woff2` | 400 | normal | `proximanova_regular.ttf` |
+| `ProximaNova-Bold.woff2` | 700 | normal | `proximanova_bold.otf` |
+| `ProximaNova-BoldItalic.woff2` | 700 | italic | `proximanova_boldit.otf` |
+| `ProximaNova-ExtraBold.woff2` | 800 | normal | `proximanova_extrabold.otf` |
+| `ProximaNova-Black.woff2` | 900 | normal | `proximanova_black.otf` |
+| `ProximaNova-BlackItalic.woff2` | 900 | italic | `proximanova_blackit.otf` |
 
-- `ProximaNova-Regular.woff2` - weight 400
-- `ProximaNova-Medium.woff2` - weight 500
-- `ProximaNova-Semibold.woff2` - weight 600
-- `ProximaNova-Bold.woff2` - weight 700
+Чего нет в комплекте:
 
-Current project usage expects:
+- **Medium (500) и Semibold (600).** Не объявлены, браузер сам подставляет ближайшее: 500 рисуется Regular, 600 рисуется Bold.
+- **Light (300)** прислан, но без кириллицы, поэтому не подключён. 300 рисуется Regular.
+- `proximanova_black.ttf` тоже без кириллицы, вместо него взят `proximanova_black.otf`.
 
-- `font-family: 'Proxima Nova'`
-- normal style
-- weights 400, 500, 600, 700
+Конвертация (fontTools + brotli):
 
-The Remote Leaderboard `@font-face` declarations live in `apps/remote-frontend/src/pages/RemoteLeaderboardLandingPage.css`. The remote Vite build currently uses `apps/frontend/public` as its `publicDir`, so these files must be present here to reach `apps/remote-frontend/dist`.
+```py
+from fontTools.ttLib import TTFont
+f = TTFont('proximanova_regular.ttf'); f.flavor = 'woff2'; f.save('ProximaNova-Regular.woff2')
+```

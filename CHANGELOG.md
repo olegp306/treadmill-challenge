@@ -9,6 +9,11 @@ Format: `[MAJOR.MINOR.PATCH]` — SemVer-ish (see `docs/VERSIONING.md`).
 
 ## [Unreleased]
 
+### Changed
+
+- **Шрифт Proxima Nova теперь настоящий:** заглушки `ProximaNova-*.woff2` (это был Oswald) заменены на woff2 из лицензионного комплекта: Regular 400, Bold 700, ExtraBold 800, Black 900, курсивы Bold и Black. Объявления `@font-face` собраны в одном файле `apps/frontend/src/styles/proximaNova.css`, он работает для iPad-дашборда, большого экрана, TD-экранов, модалок регистрации и лендинга лидерборда на сайте. Большой экран и дашборд больше не ищут шрифт, установленный на ПК, а грузят его из `public`.
+- Medium (500) и Semibold (600) в комплекте нет: 500 показывается Regular, 600 показывается Bold. Light прислан без кириллицы и не подключён. Подробности: `apps/frontend/public/assets/fonts/proxima-nova/README.md`.
+
 ## [0.10.0] - 2026-12-14
 
 Ссылки: [PR #11](https://github.com/olegp306/treadmill-challenge/pull/11) · [PR #12](https://github.com/olegp306/treadmill-challenge/pull/12) · [PR #13](https://github.com/olegp306/treadmill-challenge/pull/13) · [релиз v0.10.0](https://github.com/olegp306/treadmill-challenge/releases/tag/v0.10.0) · [изменения v0.9.0…v0.10.0](https://github.com/olegp306/treadmill-challenge/compare/v0.9.0...v0.10.0) · [финал мероприятия для TD](docs/knockout-touchdesigner-ru.md#финал-мероприятия-что-делать-в-td-с-0100)

@@ -2,20 +2,10 @@
  * 1K Knockout dashboard (iPad / web). Sizes are Figma pixels × var(--u), see KnockoutDashboard.tsx.
  * Women: maroon background, men: graphite (as on the big screen).
  */
-@font-face {
-  font-family: 'Dashboard Sans';
-  font-weight: 400;
-  src: local('Proxima Nova'), local('ProximaNova-Regular'), local('Proxima Nova Regular');
-}
-@font-face {
-  font-family: 'Dashboard Sans';
-  font-weight: 700;
-  src: local('Proxima Nova Bold'), local('ProximaNova-Bold');
-}
 
 .kd-root {
   --red: #f0243c;
-  --sans: 'Dashboard Sans', 'Montserrat', 'Helvetica Neue', Arial, sans-serif;
+  --sans: 'Proxima Nova', 'Montserrat', 'Helvetica Neue', Arial, sans-serif;
   --wide: 'Druk Wide Cyr', 'Montserrat', sans-serif;
   position: fixed;
   inset: 0;
