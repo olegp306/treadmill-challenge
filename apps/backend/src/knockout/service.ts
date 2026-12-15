@@ -483,39 +483,46 @@ export function bracketView(v: View, nowMs = Date.now()) {
   const queueLine = (m: (typeof v.matches)[number] | null | undefined) =>
     m ? { gender: m.g, label: `${GENDER_SCREEN[m.g]} / ${STAGE_SHORT[m.stage] ?? m.stage} / пара ${m.n}`, runners: m.people.map(name) } : null;
 
-  // «Сейчас бежит» widget (Figma «Виджет | Сейчас бежит»): the called pair until the operator closes it.
-  // Hidden between pairs, once every race is over and during the finale scenes.
-  let live = null;
-  if (current && !allDone && !scene && v.phase !== 'standby' && (inPair || v.phase === 'winner')) {
-    const female = current.g === 'female';
-    live = {
-      gender: current.g,
-      label: queueLine(current)!.label,
-      done: current.done,
-      runners: current.people.map((pid, i) => {
+  // Queue widget (Figma «Виджет | Сейчас бежит»), on screen for the whole race part of the event:
+  // the called pair while it runs and until the operator closes it («Сейчас бежит»), otherwise the next pair
+  // of the shared М/Ж queue («Далее»). Switched off once every race is over (Figma note) and during the finale scenes.
+  const pairWidget = (m: (typeof v.matches)[number], mode: 'now' | 'next', after: (typeof v.matches)[number] | undefined) => {
+    const female = m.g === 'female';
+    const running = mode === 'now';
+    return {
+      mode,
+      gender: m.g,
+      label: queueLine(m)!.label,
+      done: m.done,
+      runners: m.people.map((pid, i) => {
         let state: 'waiting' | 'start' | 'running' | 'finished' | 'dns' = 'waiting';
-        if (current.dns[i]) state = 'dns';
-        else if (current.times[i] != null) state = 'finished';
-        else if (v.slot === i && v.phase === 'countdown') state = 'start';
-        else if (v.slot === i && (v.phase === 'running' || v.phase === 'finish')) state = 'running';
+        if (m.dns[i]) state = 'dns';
+        else if (m.times[i] != null) state = 'finished';
+        else if (running && v.slot === i && v.phase === 'countdown') state = 'start';
+        else if (running && v.slot === i && (v.phase === 'running' || v.phase === 'finish')) state = 'running';
         const place = i === 0 ? (female ? 'первой' : 'первым') : female ? 'второй' : 'вторым';
         const caption = {
-          waiting: i === 0 ? `Стартует ${place}` : `Бежит ${place}`,
+          waiting: i === 0 || !running ? `Стартует ${place}` : `Бежит ${place}`,
           start: 'На старте',
           running: 'Бежит сейчас',
           finished: `${female ? 'Финишировала' : 'Финишировал'} ${place}`,
-          dns: 'Не вышел на старт',
+          dns: female ? 'Не вышла на старт' : 'Не вышел на старт',
         }[state];
         return {
           ...(name(pid) ?? { firstName: null, lastName: null }),
           state,
-          caption: current.done && current.winner === pid ? (female ? 'Победила в паре' : 'Победил в паре') : caption,
-          time: fmt(current.times[i]),
-          winner: current.done && current.winner === pid,
+          caption: m.done && m.winner === pid ? (female ? 'Победила в паре' : 'Победил в паре') : caption,
+          time: fmt(m.times[i]),
+          winner: m.done && m.winner === pid,
         };
       }),
-      next: queueLine(queue[0]),
+      next: queueLine(after),
     };
+  };
+  let live = null;
+  if (v.locked && !allDone && !scene) {
+    if (current && v.phase !== 'standby' && (inPair || v.phase === 'winner')) live = pairWidget(current, 'now', queue[0]);
+    else if (queue[0]) live = pairWidget(queue[0], 'next', queue[1]);
   }
 
   // Champion card for the winner scenes and the end idle.

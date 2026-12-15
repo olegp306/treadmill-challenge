@@ -562,6 +562,7 @@ test('public bracket for the big screen: both divisions, next per division, time
   assert.equal(men().stages[0].matches[0].status, 'current');
   assert.equal(men().subtitle, '1/8 финала / Мужчины / пара 1 из 8');
   assert.equal(b.live?.label, 'Мужчины / 1/8 / пара 1');
+  assert.equal(b.live?.mode, 'now');
   assert.deepEqual(b.live?.runners.map((r) => [r.state, r.caption]), [
     ['start', 'На старте'],
     ['waiting', 'Бежит вторым'],
@@ -594,7 +595,11 @@ test('public bracket for the big screen: both divisions, next per division, time
   assert.equal(b.live?.done, true, 'the finished pair stays in the widget until the operator moves on');
   assert.equal(b.live?.runners[0].caption, 'Победил в паре');
   act(svc, 'standby');
-  assert.equal(bracketView(svc.read()).live, null, 'no widget between pairs');
+  b = bracketView(svc.read());
+  assert.equal(b.live?.mode, 'next', 'between pairs the widget shows the next pair of the queue');
+  assert.equal(b.live?.label, 'Женщины / 1/8 / пара 1');
+  assert.equal(b.live?.runners[1].caption, 'Стартует второй');
+  assert.equal(b.live?.next?.label, 'Мужчины / 1/8 / пара 2');
   assert.equal(bracketView(svc.read()).scene, null);
   (svc.state as unknown as { finale: string }).finale = 'winner-female';
   b = bracketView(svc.read());
