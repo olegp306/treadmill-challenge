@@ -94,8 +94,28 @@ function connectors(g: Geometry): string[] {
 const GENDER_TAB: Record<Gender, string> = { female: 'Женщины', male: 'Мужчины' };
 const GENDER_GEN: Record<Gender, string> = { female: 'женщин', male: 'мужчин' };
 
-const fullName = (r: { firstName: string | null; lastName: string | null } | null) =>
-  r?.lastName ? [r.firstName, r.lastName].filter(Boolean).join(' ') : '—';
+type Named = { firstName: string | null; lastName: string | null } | null | undefined;
+/** «И.» — first letter of the first name with a dot (empty when there is no first name). */
+const initial = (r: Named) => {
+  const f = r?.firstName?.trim();
+  return f ? `${f[0].toUpperCase()}.` : '';
+};
+/** «Фамилия И.» everywhere on the dashboard (Oleg, 15.12): surname first, then the initial. */
+const shortName = (r: Named) => (r?.lastName ? [r.lastName, initial(r)].filter(Boolean).join(' ') : '—');
+/** Whole seconds only: «4:21.37» / «4:21,4» → «4:21». */
+const wholeSeconds = (t: string | null) => (t ? t.replace(/^(\d+:\d{2})[.,]\d+$/, '$1') : t);
+
+/** Surname (shrinks with an ellipsis) + initial (always visible), for the narrow bracket cells. */
+function NameParts({ r }: { r: Named }) {
+  if (!r?.lastName) return <span className="kd-name">–</span>;
+  const i = initial(r);
+  return (
+    <span className="kd-name">
+      <span className="kd-surname">{r.lastName}</span>
+      {i ? <span className="kd-initial">{i}</span> : null}
+    </span>
+  );
+}
 
 // ---------------------------------------------------------------- bracket
 
@@ -122,8 +142,8 @@ function Cell({ g, match, stage, final }: { g: Geometry; match: BracketMatch; st
               className={`kd-row${lost ? ' kd-row--lost' : ''}${champion ? ' kd-row--champion' : ''}${r.lastName ? '' : ' kd-row--empty'}`}
             >
               <span className="kd-num">{i + 1}</span>
-              <span className="kd-name">{r.lastName ? (medal ? fullName(r) : r.lastName) : '–'}</span>
-              {r.time ? <span className={`kd-time${live ? ' kd-time--live' : ''}`}>{r.time}</span> : null}
+              <NameParts r={r} />
+              {r.time ? <span className={`kd-time${live ? ' kd-time--live' : ''}`}>{wholeSeconds(r.time)}</span> : null}
             </div>
           );
         })}
@@ -208,7 +228,7 @@ function NextPair({ pair, title }: { pair: KnockoutOrderPair | null; title: stri
         {title} / {GENDER_TAB[pair.gender]} / {STAGE_SHORT[pair.stage as StageCode] ?? pair.stageLabel} / пара {pair.matchNumber}
       </div>
       <div className="kd-next-names">
-        {fullName(pair.runners[0])} / {fullName(pair.runners[1])}
+        {shortName(pair.runners[0])} / {shortName(pair.runners[1])}
       </div>
     </div>
   );
@@ -228,12 +248,12 @@ function Widget({ bracket, order }: { bracket: Bracket | null; order: KnockoutOr
         <span className="kd-order">{i + 1}</span>
         <div className="kd-runner-txt">
           <div className={`kd-label${pair.activeIndex === i ? ' kd-label--red' : ''}`}>{runnerLabel(pair, i, phase)}</div>
-          <div className="kd-runner-name">{fullName(pair.runners[i])}</div>
+          <div className="kd-runner-name">{shortName(pair.runners[i])}</div>
         </div>
       </div>
     );
     const time = (i: number) => {
-      const t = pair.runners[i].time;
+      const t = wholeSeconds(pair.runners[i].time);
       return t ? <div className={`kd-big-time${pair.winnerIndex != null && pair.winnerIndex !== i ? ' kd-big-time--dim' : ''}`}>{t}</div> : null;
     };
     body = (
@@ -257,7 +277,7 @@ function Widget({ bracket, order }: { bracket: Bracket | null; order: KnockoutOr
               Скоро старт / {GENDER_TAB[next.gender]} / {STAGE_SHORT[next.stage as StageCode] ?? next.stageLabel} / пара {next.matchNumber}
             </div>
             <div className="kd-runner-name">
-              {fullName(next.runners[0])} <span className="kd-vs kd-vs--inline">vs</span> {fullName(next.runners[1])}
+              {shortName(next.runners[0])} <span className="kd-vs kd-vs--inline">vs</span> {shortName(next.runners[1])}
             </div>
           </div>
         </div>
@@ -336,12 +356,12 @@ function QueueView({ bracket, order, pairMinutes }: { bracket: Bracket | null; o
               <span className="kd-qnames">
                 {[0, 1].map((i) => {
                   const lost = p.winnerIndex != null && p.winnerIndex !== i;
-                  const time = m?.runners[i]?.time ?? null;
+                  const time = wholeSeconds(m?.runners[i]?.time ?? null);
                   return (
                     <span key={i} className={`kd-qrunner${lost ? ' kd-qrunner--lost' : ''}`}>
                       {i === 1 ? <span className="kd-qsep">/</span> : null}
                       <span className="kd-qord">{i + 1}</span>
-                      {p.runners[i]?.lastName ?? 'Ожидает соперника'}
+                      {p.runners[i]?.lastName ? shortName(p.runners[i]) : 'Ожидает соперника'}
                       {time ? <span className={`kd-qtime${p.status === 'current' ? ' kd-qtime--live' : ''}`}>{time}</span> : null}
                     </span>
                   );
