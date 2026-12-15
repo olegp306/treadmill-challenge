@@ -28,14 +28,21 @@ const CELL_H = 91.3;
 type Side = 'left' | 'right';
 type Box = { x: number; y: number; w: number; h: number };
 
-/** Column geometry from the Figma frame (already shifted to canvas coordinates). */
+/**
+ * Column geometry from the Figma frame «Большой экран | Лидерборд | сдвинута внутрь, равные ячейки» (393:1841),
+ * already shifted to canvas coordinates: every cell is 264 wide, the bracket sits 257 px in from the screen edges,
+ * and the two 1/2 cells stand on the final's row on either side of it.
+ */
+const CELL_W = 264;
 const COLUMNS: Record<'16' | '8' | '4', { left: number; right: number; w: number; ys: number[] }> = {
-  '16': { left: 330 + GRID_X, right: 2222 + GRID_X, w: 264, ys: [414.7, 607.2, 799.7, 992.2].map((y) => y + GRID_Y) },
-  '8': { left: 638 + GRID_X, right: 1991 + GRID_X, w: 187, ys: [510.95, 895.95].map((y) => y + GRID_Y) },
-  '4': { left: 869 + GRID_X, right: 1782 + GRID_X, w: 165, ys: [703.45 + GRID_Y] },
+  '16': { left: 385 + GRID_X, right: 2167 + GRID_X, w: CELL_W, ys: [414.7, 607.2, 799.7, 992.2].map((y) => y + GRID_Y) },
+  '8': { left: 682 + GRID_X, right: 1870 + GRID_X, w: CELL_W, ys: [510.95, 895.95].map((y) => y + GRID_Y) },
+  '4': { left: 979 + GRID_X, right: 1573 + GRID_X, w: CELL_W, ys: [703.45 + GRID_Y] },
 };
-const FINAL: Box = { x: 1210 + GRID_X, y: 703.45 + GRID_Y, w: 396, h: CELL_H };
+const FINAL: Box = { x: 1276 + GRID_X, y: 703.45 + GRID_Y, w: CELL_W, h: CELL_H };
 const ROUND_LABEL_Y = 325.6 + GRID_Y;
+/** The 1/2 labels sit on the «ФИНАЛ» row, right above their cells. */
+const SEMI_LABEL_Y = 645.85 + GRID_Y;
 
 const u = (n: number) => `calc(${n} * var(--u))`;
 const place = (b: Box): CSSProperties => ({ left: u(b.x), top: u(b.y), width: u(b.w), height: u(b.h) });
@@ -101,8 +108,8 @@ function runnerLabel(r: BracketMatch['runners'][number]): string {
 const isDnf = (time: string | null | undefined) => time === 'н/я';
 
 /**
- * Figma lays times out only in the wide cells (1/8 — 264, final — 396). The 1/4 (187) and 1/2 (165) cells
- * hold «№ ФАМИЛИЯ И.» at the same 21.5 size; a «DNF» is shown in every cell.
+ * Every cell is 264 wide in the current Figma (393:1841), so all stages show «№ ФАМИЛИЯ И.» and the time;
+ * a «DNF» is shown in every cell.
  */
 const showsTime = (w: number) => w >= 264;
 
@@ -348,7 +355,7 @@ function EndScene({ champions }: { champions: Champion[] }) {
           }}
         />
       ))}
-      <div className="bs-caption" style={{ top: u(SCREEN_Y + 1080) }}>
+      <div className="bs-caption bs-caption--footer" style={{ top: u(SCREEN_Y + 1080) }}>
         Спасибо всем участникам&nbsp;&nbsp;/&nbsp;&nbsp;дистанция 1 км&nbsp;&nbsp;/&nbsp;&nbsp;побеждает лучшее время
       </div>
     </div>
@@ -393,7 +400,7 @@ function BracketBody({
         const col = COLUMNS[l.stage];
         const x = (l.side === 'left' ? col.left : col.right) + col.w / 2;
         return (
-          <div key={i} className="bs-round" style={{ left: u(x - 100), top: u(ROUND_LABEL_Y), width: u(200) }}>
+          <div key={i} className="bs-round" style={{ left: u(x - 100), top: u(l.stage === '4' ? SEMI_LABEL_Y : ROUND_LABEL_Y), width: u(200) }}>
             {l.text}
           </div>
         );
@@ -410,7 +417,7 @@ function BracketBody({
         <LiveWidget live={live} />
       ) : null}
 
-      <div className="bs-caption" style={{ top: u(SCREEN_Y + 1080) }}>
+      <div className="bs-caption bs-caption--footer" style={{ top: u(SCREEN_Y + 1080) }}>
         1 / 2 – очередность старта в паре&nbsp;&nbsp;/&nbsp;&nbsp;дистанция 1 км&nbsp;&nbsp;/&nbsp;&nbsp;побеждает лучшее время
       </div>
     </div>

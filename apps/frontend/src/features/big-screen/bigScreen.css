@@ -145,8 +145,8 @@
   font-weight: 600;
   font-size: calc(18.5 * var(--u));
   line-height: calc(24 * var(--u));
-  letter-spacing: 0.12em;
-  word-spacing: 0.1em;
+  letter-spacing: 0.175em;
+  word-spacing: 0.25em;
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.66);
   white-space: nowrap;
@@ -159,7 +159,7 @@
   height: 100%;
   fill: none;
   stroke: rgba(255, 255, 255, 0.28);
-  stroke-width: 1.65;
+  stroke-width: 2;
 }
 
 .bs-round {
@@ -228,8 +228,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: calc(21.5 * var(--u));
-  /* Montserrat stands in for Proxima Nova and is ~5% wider: tighter tracking keeps the Figma widths. */
-  letter-spacing: -0.02em;
+  letter-spacing: 0;
   text-transform: uppercase;
 }
 .bs-time {
@@ -527,4 +526,10 @@
   color: var(--red);
   font-weight: 700;
   letter-spacing: 0.04em;
+}
+
+/* Footer line: tighter tracking than the stage subtitle (Figma 393:1841). */
+.bs-caption--footer {
+  letter-spacing: 0.13em;
+  word-spacing: 0.05em;
 }

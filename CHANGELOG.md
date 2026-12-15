@@ -9,6 +9,14 @@ Format: `[MAJOR.MINOR.PATCH]` — SemVer-ish (see `docs/VERSIONING.md`).
 
 ## [Unreleased]
 
+Большой экран (`/leaderboard/screen`) сверен с обновлённым [макетом Figma «Большой экран | Лидерборд | сдвинута внутрь, равные ячейки»](https://www.figma.com/board/KRuKqnccTpVssU2eH1RBdz/?node-id=393-1841).
+
+- Сетка сдвинута внутрь: от краёв экрана до 1/8 теперь 257 px по макету (было 202), колонки 1/4 и 1/2 переставлены по новым координатам.
+- Все ячейки одной ширины 264: в 1/4, 1/2 и финале теперь тоже видно время.
+- Обе ячейки 1/2 стоят в одном ряду с финалом, подписи «1/2» на уровне «ФИНАЛ».
+- Линии сетки толщиной 2 px, как в макете.
+- Подпись стадии и футер с разрядкой по макету, у фамилий убрана подгонка под Montserrat (теперь стоит Proxima Nova).
+
 ## [0.11.0] - 2026-12-15
 
 Ссылки: [PR #14](https://github.com/olegp306/treadmill-challenge/pull/14) · [PR #15](https://github.com/olegp306/treadmill-challenge/pull/15) · [PR #16](https://github.com/olegp306/treadmill-challenge/pull/16) · [PR #18](https://github.com/olegp306/treadmill-challenge/pull/18) · [релиз v0.11.0](https://github.com/olegp306/treadmill-challenge/releases/tag/v0.11.0) · [изменения v0.10.0…v0.11.0](https://github.com/olegp306/treadmill-challenge/compare/v0.10.0...v0.11.0)
