@@ -54,6 +54,8 @@ export interface Match {
   dns: [boolean, boolean];
   done: boolean;
   winner: string | null;
+  /** Extension (16.12): unix seconds when the pair was closed — orders the console «История». */
+  doneAt?: number | null;
 }
 
 export interface State {
@@ -349,6 +351,7 @@ function finishPair(s: State, m: Match): void {
   require(ok, 'При равном времени назначьте перебежку.');
   m.done = true;
   m.winner = winner;
+  m.doneAt = now();
   flow(s, 'winner');
 }
 
@@ -684,6 +687,57 @@ export function action(s: State, cmd: string, d: ActionData): void {
     s.slot = 0;
     s.previous = null;
     flow(s, 'queue');
+  } else if (cmd === 'rerun') {
+    // Extension (16.12): «Перезабег из истории» — a finished pair is run again after the fact (e.g. the treadmill
+    // misbehaved and somebody noticed later). Only between pairs; the pair is called straight to the start gate.
+    // slot 0: both runners again; slot 1: runner 1 keeps the time, only runner 2 runs again.
+    require(
+      ['queue', 'winner', 'podium', 'end'].includes(eff),
+      'Перезабег доступен между парами: сначала завершите или отмените текущую пару.'
+    );
+    const t = match(s, String(d.id ?? ''));
+    require(t, 'Пара не найдена.');
+    require(t.done, 'Эта пара ещё не завершена.');
+    const blocked = s.matches.filter(
+      (x) => x.refs.some((r) => r[0] !== 'p' && r[1] === t.id) && (x.done || x.times.some((v) => v != null) || x.dns.some(Boolean))
+    );
+    require(
+      !blocked.length,
+      `Нельзя перезапустить: победитель уже бежал дальше (${blocked
+        .map((x) => `${ROUND[x.stage] ?? x.stage}, пара ${x.n}`)
+        .join('; ')}). Сначала перезапустите ту пару.`
+    );
+    const idx = Number(d.slot ?? 0);
+    require(idx === 0 || idx === 1, 'Выберите, кто бежит заново.');
+    const people = slots(s, t);
+    if (idx === 1) {
+      require(people[1] && t.times[0] != null && !t.dns[0], 'Повтор только второго участника возможен, если у первого есть время.');
+    }
+    for (const [aid, mid] of Object.entries(s.accepted ?? {})) {
+      if (mid === t.id && idx === 0) {
+        delete s.accepted![aid];
+        (s.cancelled ??= {})[aid] = t.id;
+      }
+    }
+    for (let j = idx; j < 2; j++) {
+      t.times[j] = null;
+      t.dns[j] = false;
+    }
+    t.done = false;
+    t.winner = null;
+    t.doneAt = null;
+    s.current = t.id;
+    s.slot = 0;
+    s.attempt = null;
+    s.previous = null;
+    s.previousSince = null;
+    s.finale = null;
+    if (idx === 1) flow(s, 'first');
+    else if (people.every(Boolean)) flow(s, 'ready');
+    else {
+      t.dns = [!people[0], !people[1]];
+      flow(s, 'compare');
+    }
   } else if (cmd === 'ko') {
     require(ph === 'compare' && m && infer(s, m)[0], 'Сначала определите исход пары.');
     flow(s, 'ko');

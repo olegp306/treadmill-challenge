@@ -796,3 +796,84 @@ test('remarks 15.12: Idle is available in any phase; the run goes on underneath 
   assert.equal(act(svc, 'standby').phase, 'standby');
   assert.throws(() => act(svc, 'standby'), /уже/);
 });
+
+test('16.12: «Перезабег из истории» — a finished pair runs again; old attempts ignored; winner recomputed', () => {
+  const svc = lockedMale16();
+  const [a, b] = svc.read().matches.filter((m) => m.available);
+  act(svc, 'call', { id: a.id });
+  const firstAttempts: string[] = [];
+  for (const sec of [240, 250]) {
+    act(svc, 'start');
+    const v = expireCountdown(svc);
+    firstAttempts.push(v.attempt!);
+    svc.runResult({ runSessionId: v.attempt, resultTime: sec, distance: 1000 });
+    act(svc, 'result');
+  }
+  let v = act(svc, 'winner');
+  let ma = v.matches.find((m) => m.id === a.id)!;
+  assert.equal(ma.winner, a.people[0]);
+  assert.ok(ma.doneAt);
+
+  // Not while another pair is on the start gate / running.
+  act(svc, 'call', { id: b.id });
+  assert.throws(() => act(svc, 'rerun', { id: a.id }), /между парами/);
+  runPair(svc, 230, 220);
+  // Unfinished pair cannot be rerun.
+  const c = svc.read().matches.find((m) => m.available && !m.done)!;
+  assert.throws(() => act(svc, 'rerun', { id: c.id }), /не завершена/);
+
+  // From Idle after the pair too.
+  act(svc, 'close_pair');
+  v = act(svc, 'rerun', { id: a.id });
+  assert.equal(v.phase, 'ready');
+  assert.equal(v.current, a.id);
+  assert.equal(v.previous, null);
+  ma = v.matches.find((m) => m.id === a.id)!;
+  assert.deepEqual(ma.times, [null, null]);
+  assert.equal(ma.done, false);
+  assert.equal(ma.winner, null);
+  for (const id of firstAttempts) {
+    assert.deepEqual(svc.runResult({ runSessionId: id, resultTime: 1, distance: 1000 }), { accepted: true, ignored: true });
+  }
+  v = runPair(svc, 260, 245);
+  ma = v.matches.find((m) => m.id === a.id)!;
+  assert.equal(ma.winner, a.people[1]);
+  assert.deepEqual(ma.times, [260000, 245000]);
+  // The 1/4 pair fed by this one now has the new winner.
+  const next = v.matches.find((m) => m.refs.some((r) => r[0] === 'w' && r[1] === a.id))!;
+  assert.ok(next.people.includes(a.people[1]));
+  assert.ok(!next.people.includes(a.people[0]));
+});
+
+test('16.12: rerun only runner 2 keeps runner 1 time; blocked once the winner already ran further', () => {
+  const svc = lockedMale16();
+  const r16 = svc.read().matches.filter((m) => m.available);
+  for (const m of r16) {
+    act(svc, 'call', { id: m.id });
+    runPair(svc, 240, 250);
+  }
+  const p = r16[0];
+  let v = act(svc, 'rerun', { id: p.id, slot: 1 });
+  assert.equal(v.phase, 'first');
+  let mp = v.matches.find((m) => m.id === p.id)!;
+  assert.deepEqual(mp.times, [240000, null]);
+  act(svc, 'start');
+  v = expireCountdown(svc);
+  assert.equal(v.activeParticipantId, p.people[1]);
+  svc.runResult({ runSessionId: v.attempt, resultTime: 230, distance: 1000 });
+  act(svc, 'result');
+  v = act(svc, 'winner');
+  mp = v.matches.find((m) => m.id === p.id)!;
+  assert.equal(mp.winner, p.people[1]);
+
+  // Run the 1/4 pair that contains this winner; then the 1/8 pair is locked.
+  const qf = v.matches.find((m) => m.refs.some((r) => r[1] === p.id))!;
+  act(svc, 'call', { id: qf.id });
+  runPair(svc, 240, 250);
+  assert.throws(() => act(svc, 'rerun', { id: p.id }), /уже бежал дальше.*1\/4 финала/);
+  // Rerun the later pair first, then the earlier one is free again.
+  act(svc, 'rerun', { id: qf.id });
+  act(svc, 'cancel_pair');
+  v = act(svc, 'rerun', { id: p.id });
+  assert.equal(v.current, p.id);
+});
