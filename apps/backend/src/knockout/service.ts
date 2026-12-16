@@ -412,7 +412,10 @@ export function bracketView(v: View, nowMs = Date.now()) {
   const people = new Map(v.roster.map((p) => [p.id, p]));
   const current = v.matches.find((m) => m.id === v.current) ?? null;
   const queue = v.matches.filter((m) => m.available && !m.done && m.id !== v.current);
-  const inPair = Boolean(current) && !['winner', 'podium', 'end', 'queue'].includes(v.phase);
+  // A finished pair is never «Сейчас»: also not in Idle switched on after it (phase 'standby', pair already done).
+  const inPair = Boolean(current) && !current?.done && !['winner', 'podium', 'end', 'queue'].includes(v.phase);
+  /** The next race of the shared М/Ж queue (the same pair the widget shows as «Далее» / «Следующая пара»). */
+  const upcoming = queue[0] ?? null;
 
   // Which division to show: TD's own alternation in Idle, the running pair's division during a pair,
   // otherwise the screen alternates by itself every boardInterval seconds.
@@ -427,8 +430,11 @@ export function bracketView(v: View, nowMs = Date.now()) {
   const divisions = engine.GENDERS.map((g) => {
     const mine = v.matches.filter((m) => m.g === g && m.stage in STAGE_SCREEN);
     if (!mine.length) return null;
-    // «Далее» is per division: the next pair of this division in the shared М/Ж queue.
+    // This division's next pair in the shared М/Ж queue (for the subtitle «пара N из 8»).
     const next = queue.find((m) => m.g === g) ?? null;
+    // «Далее» marks only the very next race of the shared queue, so it is drawn on one board only:
+    // the division where that race really runs (races alternate Ж → М → Ж → М).
+    const marked = upcoming?.g === g ? upcoming : null;
     const stages = ['16', '8', '4', '2']
       .map((st) => ({
         stage: st,
@@ -440,7 +446,7 @@ export function bracketView(v: View, nowMs = Date.now()) {
             id: m.id,
             number: m.n,
             done: m.done,
-            status: inPair && m.id === current?.id ? 'current' : m.id === next?.id ? 'next' : m.done ? 'done' : 'waiting',
+            status: inPair && m.id === current?.id ? 'current' : m.id === marked?.id ? 'next' : m.done ? 'done' : 'waiting',
             winnerIndex: m.done && m.winner ? m.people.indexOf(m.winner) : null,
             runners: m.people.map((pid, i) => {
               const p = pid ? people.get(pid) : undefined;
