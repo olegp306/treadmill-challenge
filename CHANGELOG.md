@@ -9,6 +9,19 @@ Format: `[MAJOR.MINOR.PATCH]` — SemVer-ish (see `docs/VERSIONING.md`).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-16
+
+Ссылки: [PR #23](https://github.com/olegp306/treadmill-challenge/pull/23) · [изменения v0.11.2…v0.12.0](https://github.com/olegp306/treadmill-challenge/compare/v0.11.2...v0.12.0)
+
+### Added
+
+- **Большой экран без брендинга: `/leaderboard/screen?clean=1`** (то же по пути `/leaderboard/screen/clean`). Та же турнирная сетка, но без «AMAZING RED» наверху (место под ним остаётся пустым) и без «1K Knockout /» во второй строке: заголовок просто «Турнирная сетка» по центру. Сцена «Турнир завершён» тоже без логотипа и без «1K Knockout /», заставка до фиксации сетки пустая. Все параметры (`?g=`, `?crop=`, `?demo=`, `?guides=`) работают. Старая ссылка `/leaderboard/screen` не изменилась.
+
+### Verification
+
+- Скриншоты 4K в демо-режиме: старая и чистая ссылки, live Ж/М, «Турнир завершён», заставка. Проверено на локальном запуске у Олега.
+- `pnpm --filter backend test`: 41/41. `vite build` собирается.
+
 ## [0.11.2] - 2026-12-16
 
 Ссылки: [PR #22](https://github.com/olegp306/treadmill-challenge/pull/22) · [релиз v0.11.2](https://github.com/olegp306/treadmill-challenge/releases/tag/v0.11.2) · [изменения v0.11.1…v0.11.2](https://github.com/olegp306/treadmill-challenge/compare/v0.11.1...v0.11.2)
