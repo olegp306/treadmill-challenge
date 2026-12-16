@@ -14,11 +14,12 @@ import { demoBracket, useKnockoutBracket, type Gender } from '../features/big-sc
  *   ?demo=1 | live | next | final | winner-male | winner-female | end | idle   demo data without the console
  *   ?logo=0 | ?logo=1          hide / show «AMAZING RED» (also: three quick taps on it, remembered on this display)
  *
- * `/leaderboard/screen/clean` — the same screen without branding: no «AMAZING RED» (its space stays empty)
- * and the title is just «турнирная сетка». All the query parameters above work there too.
+ *   ?clean=1                   no branding: no «AMAZING RED» (its space stays empty), title just «турнирная сетка»
+ *                              (same as the `/leaderboard/screen/clean` path)
  */
-export default function BigScreenPage({ clean = false }: { clean?: boolean }) {
+export default function BigScreenPage({ clean: cleanRoute = false }: { clean?: boolean }) {
   const [params] = useSearchParams();
+  const clean = cleanRoute || params.get('clean') === '1';
   const pinnedRaw = params.get('g');
   const pinned: Gender | null = pinnedRaw === 'female' || pinnedRaw === 'male' ? pinnedRaw : null;
   const cropRaw = params.get('crop');
