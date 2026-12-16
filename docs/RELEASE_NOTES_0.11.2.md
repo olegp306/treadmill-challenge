@@ -1,6 +1,6 @@
 # Release notes 0.11.2 — метка «Далее» только на лидерборде следующего забега
 
-Ссылки: [PR #PRNUM](https://github.com/olegp306/treadmill-challenge/pull/PRNUM) · [релиз v0.11.2](https://github.com/olegp306/treadmill-challenge/releases/tag/v0.11.2) · [изменения v0.11.1…v0.11.2](https://github.com/olegp306/treadmill-challenge/compare/v0.11.1...v0.11.2)
+Ссылки: [PR #22](https://github.com/olegp306/treadmill-challenge/pull/22) · [релиз v0.11.2](https://github.com/olegp306/treadmill-challenge/releases/tag/v0.11.2) · [изменения v0.11.1…v0.11.2](https://github.com/olegp306/treadmill-challenge/compare/v0.11.1...v0.11.2)
 
 Исправление поверх 0.11.1, без изменений API и сценариев.
 
