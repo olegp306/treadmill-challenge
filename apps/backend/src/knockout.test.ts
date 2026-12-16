@@ -532,7 +532,7 @@ test('«Показать победителя» after the 2nd runner: compare fo
   assert.equal(v.autoWinner, false);
 });
 
-test('public bracket for the big screen: both divisions, next per division, times m:ss, no phones', () => {
+test('public bracket for the big screen: both divisions, «Далее» only on the next race’s board, times m:ss, no phones', () => {
   const svc = new KnockoutService(null);
   const rows = ['Фамилия;Имя;Пол;Телефон'];
   for (let i = 1; i <= 16; i++) rows.push(`М${i};И;М;+7 900 000-00-0${i % 10}`, `Ж${i};И;Ж;`);
@@ -551,8 +551,8 @@ test('public bracket for the big screen: both divisions, next per division, time
     ['Финал', 1],
   ]);
   assert.equal(women().subtitle, 'Сетка зафиксирована / старт 1/8 финала');
-  assert.equal(men().stages[0].matches[0].status, 'next');
-  assert.equal(women().stages[0].matches[0].status, 'next', '«Далее» is per division');
+  assert.equal(women().stages[0].matches[0].status, 'next', 'the queue opens with Ж1');
+  assert.equal(men().stages[0].matches[0].status, 'waiting', '«Далее» only on the board of the next race');
   assert.ok(!JSON.stringify(b).includes('+7'), 'no phones on the public screen');
 
   act(svc, 'call', { id: svc.read().matches.find((m) => m.g === 'male' && m.available)!.id });
@@ -590,7 +590,8 @@ test('public bracket for the big screen: both divisions, next per division, time
   assert.equal(first.winnerIndex, 0);
   assert.deepEqual(first.runners.map((r) => r.time), ['4:21', '4:35']);
   assert.equal(men().stages[1].matches[0].runners[0].lastName, first.runners[0].lastName, 'winner advances to 1/4');
-  assert.equal(men().stages[0].matches[1].status, 'next');
+  assert.equal(women().stages[0].matches[0].status, 'next', 'next race of the queue is Ж1');
+  assert.equal(men().stages[0].matches[1].status, 'waiting', 'no «Далее» on the men’s board');
   assert.equal(men().subtitle, '1/8 финала / Мужчины / пара 2 из 8');
   assert.equal(b.live?.done, true, 'the finished pair stays in the widget until the operator moves on');
   assert.equal(b.live?.runners[0].caption, 'Победил в паре');
@@ -606,6 +607,49 @@ test('public bracket for the big screen: both divisions, next per division, time
   assert.equal(b.scene, 'winner-female');
   assert.equal(b.board, 'female');
   assert.equal(b.live, null);
+});
+
+test('big screen «Далее»: exactly one marker across both boards, alternating Ж → М → Ж → М', () => {
+  const svc = new KnockoutService(null);
+  const rows = ['Фамилия;Имя;Пол'];
+  for (let i = 1; i <= 16; i++) rows.push(`М${i};И;М`, `Ж${i};И;Ж`);
+  act(svc, 'csv', { csv: rows.join('\n') });
+  act(svc, 'draw', { countdown: 5 });
+  act(svc, 'lock');
+  const marked = () =>
+    bracketView(svc.read()).divisions.flatMap((d) =>
+      d.stages.flatMap((s) => s.matches.filter((m) => m.status === 'next').map((m) => `${d.gender === 'female' ? 'Ж' : 'М'}${m.number}`))
+    );
+  const seen: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    const before = marked();
+    assert.equal(before.length, 1, `one «Далее» in total, got ${before.join(',')}`);
+    seen.push(before[0]);
+    act(svc, 'call');
+    act(svc, 'start');
+    // While this pair runs, the marker sits on the other board (the race after it), never on both.
+    const during = marked();
+    assert.equal(during.length, 1);
+    assert.notEqual(during[0][0], before[0][0], `while ${before[0]} runs «Далее» is on the other board`);
+    assert.equal(bracketView(svc.read()).board, before[0][0] === 'Ж' ? 'female' : 'male', 'the running pair’s board is shown');
+    for (let k = 0; k < 2; k++) {
+      if (k) act(svc, 'start');
+      const v = expireCountdown(svc);
+      svc.runResult({ runSessionId: v.attempt, resultTime: 250 + k * 10, distance: 1000 });
+      act(svc, 'result');
+    }
+    act(svc, 'winner');
+    assert.deepEqual(marked(), during, 'after the pair the marker stays on the next race');
+    act(svc, 'standby');
+    const idle = bracketView(svc.read());
+    assert.deepEqual(marked(), during, 'Idle after the pair keeps the marker on the next race');
+    assert.ok(
+      !idle.divisions.some((d) => d.stages.some((s) => s.matches.some((m) => m.status === 'current'))),
+      'Idle after a finished pair shows no «Сейчас»'
+    );
+    act(svc, 'resume');
+  }
+  assert.deepEqual(seen, ['Ж1', 'М1', 'Ж2', 'М2']);
 });
 
 test('event finale: winner Ж / winner М after each final (women’s final first), event-end idle after all races; cleared by new tournament', () => {

@@ -213,7 +213,7 @@ export function demoBracket(kind: string, board: Gender): Bracket {
       second: { ...full(g, 1, n[8]), time: '3:59' },
     };
   });
-  return {
+  const data: Bracket = {
     revision: 1,
     locked: true,
     phase: isLive ? 'running' : 'standby',
@@ -263,4 +263,23 @@ export function demoBracket(kind: string, board: Gender): Bracket {
       demoDivision('male', finalLive ? 'final-live' : over ? 'final' : isLive ? 'live' : 'progress'),
     ],
   };
+  // Next race: the other division while a 1/8 pair runs, the shown pair between pairs, Ж1 before the start.
+  const nextRace: Gender | null = finalLive || over ? null : isLive ? (board === 'female' ? 'male' : 'female') : between ? board : 'female';
+  return markNextRace(data, nextRace);
+}
+
+/**
+ * Like the console: «Далее» marks only the next race of the shared Ж/М queue, so it is drawn on one board only.
+ * While a pair runs the other division's board shows no running pair, its pair 3 is the next race instead.
+ */
+function markNextRace(b: Bracket, nextGender: Gender | null): Bracket {
+  for (const d of b.divisions) {
+    const marked = d.gender === nextGender;
+    for (const s of d.stages)
+      for (const m of s.matches) {
+        if (m.status === 'next' && !marked) m.status = 'waiting';
+        if (m.status === 'current' && d.gender !== b.live?.gender) m.status = marked ? 'next' : 'waiting';
+      }
+  }
+  return b;
 }
