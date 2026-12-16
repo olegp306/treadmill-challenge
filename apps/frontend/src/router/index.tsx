@@ -37,6 +37,7 @@ export function AppRoutes() {
       <Route path="/start" element={<StartRunningPage />} />
       <Route path="/leaderboard" element={<LeaderboardPage />} />
       <Route path="/leaderboard/screen" element={<BigScreenPage />} />
+      <Route path="/leaderboard/screen/clean" element={<BigScreenPage clean />} />
       <Route path="/leaderboard/knockout" element={<KnockoutDashboardPage />} />
       <Route path="/result" element={<ResultPage />} />
       <Route path="/run-select" element={<RunSelectionPage />} />

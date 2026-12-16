@@ -13,8 +13,11 @@ import { demoBracket, useKnockoutBracket, type Gender } from '../features/big-sc
  *   ?guides=1                  show the Figma crop zones
  *   ?demo=1 | live | next | final | winner-male | winner-female | end | idle   demo data without the console
  *   ?logo=0 | ?logo=1          hide / show «AMAZING RED» (also: three quick taps on it, remembered on this display)
+ *
+ * `/leaderboard/screen/clean` — the same screen without branding: no «AMAZING RED» (its space stays empty)
+ * and the title is just «турнирная сетка». All the query parameters above work there too.
  */
-export default function BigScreenPage() {
+export default function BigScreenPage({ clean = false }: { clean?: boolean }) {
   const [params] = useSearchParams();
   const pinnedRaw = params.get('g');
   const pinned: Gender | null = pinnedRaw === 'female' || pinnedRaw === 'male' ? pinnedRaw : null;
@@ -38,11 +41,11 @@ export default function BigScreenPage() {
 
   useEffect(() => {
     const prev = document.title;
-    document.title = '1K Knockout — турнирная сетка';
+    document.title = clean ? 'Турнирная сетка' : '1K Knockout — турнирная сетка';
     return () => {
       document.title = prev;
     };
-  }, []);
+  }, [clean]);
 
-  return <BigBracketScreen bracket={bracket} pinned={pinned} crop={crop} guides={guides} />;
+  return <BigBracketScreen bracket={bracket} pinned={pinned} crop={crop} guides={guides} clean={clean} />;
 }

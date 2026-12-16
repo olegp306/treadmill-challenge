@@ -327,7 +327,7 @@ function ChampionCard({ c, style }: { c: Champion; style?: CSSProperties }) {
 }
 
 /** Finale scene «Idle завершения»: both champions, no bracket. Everything inside the red zone. */
-function EndScene({ champions }: { champions: Champion[] }) {
+function EndScene({ champions, clean }: { champions: Champion[]; clean: boolean }) {
   const order = (['female', 'male'] as Gender[]).map((g) => champions.find((c) => c.gender === g)).filter(Boolean) as Champion[];
   const w = 600;
   const gap = 120;
@@ -335,9 +335,9 @@ function EndScene({ champions }: { champions: Champion[] }) {
   const total = order.length * w + (order.length - 1) * gap;
   return (
     <div className="bs-fade">
-      <Logo top={SCREEN_Y + 56 + 14} />
+      {clean ? null : <Logo top={SCREEN_Y + 56 + 14} />}
       <div className="bs-title" style={{ top: u(SCREEN_Y + 128) }}>
-        1K Knockout / турнир завершён
+        {clean ? 'турнир завершён' : '1K Knockout / турнир завершён'}
       </div>
       <div className="bs-caption" style={{ top: u(SCREEN_Y + 128 + 70) }}>
         Победители забега 16 лучших
@@ -367,17 +367,19 @@ function BracketBody({
   divisions,
   live,
   champion,
+  clean,
 }: {
   division: BracketDivision;
   divisions: Gender[];
   live: LivePair | null;
   champion: Champion | null;
+  clean: boolean;
 }) {
   return (
     <div className="bs-fade" key={division.gender}>
-      <Logo top={SCREEN_Y + 56 + 14} />
+      {clean ? null : <Logo top={SCREEN_Y + 56 + 14} />}
       <div className="bs-title" style={{ top: u(SCREEN_Y + 128) }}>
-        1K Knockout / турнирная сетка
+        {clean ? 'турнирная сетка' : '1K Knockout / турнирная сетка'}
       </div>
       <div className="bs-pills" style={{ top: u(SCREEN_Y + 128 + 54) }}>
         {(['female', 'male'] as Gender[]).map((g) => (
@@ -429,11 +431,14 @@ export function BigBracketScreen({
   pinned,
   crop = 'master',
   guides = false,
+  clean = false,
 }: {
   bracket: Bracket | null;
   pinned?: Gender | null;
   crop?: Crop;
   guides?: boolean;
+  /** Unbranded variant (`/leaderboard/screen/clean`): no «AMAZING RED», title without «1K Knockout /»; their space stays empty. */
+  clean?: boolean;
 }) {
   const divisions = bracket?.divisions ?? [];
   const scene = bracket?.scene ?? null;
@@ -461,17 +466,18 @@ export function BigBracketScreen({
                 <span key={`r${y}`} className="bs-tick" style={{ left: u(2500), top: u(y) }} />
               ))}
               {scene === 'end' ? (
-                <EndScene champions={champions} />
+                <EndScene champions={champions} clean={clean} />
               ) : (
                 <BracketBody
                   division={division}
                   divisions={divisions.map((d) => d.gender)}
                   live={bracket?.racesFinished ? null : bracket?.live ?? null}
                   champion={winnerScene ? champions.find((c) => c.gender === division.gender) ?? null : null}
+                  clean={clean}
                 />
               )}
             </>
-          ) : (
+          ) : clean ? null : (
             <Logo top={SCREEN_Y + 56 + 14} />
           )}
           {guides ? (

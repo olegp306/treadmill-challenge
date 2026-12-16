@@ -99,8 +99,9 @@ copy C:\Repos\treadmill-challenge\apps\frontend\.env C:\Repos\treadmill-challeng
 | Большой экран | `http://<IP>:5173/leaderboard/screen` |
 | То же на самом ПК | `http://localhost:5173/leaderboard/screen` |
 | Проверка без пульта | `http://<IP>:5173/leaderboard/screen?demo=1` |
+| Без брендинга (нет «AMAZING RED», заголовок просто «Турнирная сетка») | `http://<IP>:5173/leaderboard/screen/clean` |
 
-Параметры: `?g=female` / `?g=male` закрепить зачёт, `?crop=screen` если экран — только зона 3840×1680, `?crop=16x9` для трансляции, `?guides=1` показать зоны кропа.
+Параметры: `?g=female` / `?g=male` закрепить зачёт, `?crop=screen` если экран — только зона 3840×1680, `?crop=16x9` для трансляции, `?guides=1` показать зоны кропа. Все параметры работают и на `/leaderboard/screen/clean`.
 
 Открыть на весь экран без рамок браузера (на ПК, подключённом к экрану):
 
